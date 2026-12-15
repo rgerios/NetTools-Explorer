@@ -1,0 +1,65 @@
+import asyncio
+import logging
+import re
+from typing import Optional
+
+from app.database import SessionLocal
+from app.models import Switch, SwitchMetric
+
+logger = logging.getLogger(__name__)
+
+LOSS_RE = re.compile(r"(\d+(?:\.\d+)?)%\s*packet loss")
+RTT_RE = re.compile(r"(?:round-trip|rtt)\s+min/avg/max/(?:stddev|mdev)\s*=\s*[\d.]+/([\d.]+)/")
+
+
+async def ping_host(ip: str) -> tuple[Optional[float], float]:
+    """Ping an IP with 3 packets and return (avg_latency_ms, packet_loss_pct)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ping", "-c", "3", "-W", "1", ip,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=6)
+        out = stdout.decode("utf-8", errors="replace")
+
+        loss_match = LOSS_RE.search(out)
+        loss = float(loss_match.group(1)) if loss_match else (100.0 if proc.returncode != 0 else 0.0)
+
+        rtt_match = RTT_RE.search(out)
+        latency = float(rtt_match.group(1)) if rtt_match else None
+        return latency, loss
+    except Exception:
+        return None, 100.0
+
+
+async def ping_monitor_loop(interval_seconds: int = 60) -> None:
+    """Continuously ping all registered switches and store latency/loss metrics."""
+    while True:
+        try:
+            db = SessionLocal()
+            switches = db.query(Switch).all()
+            db.close()
+
+            for sw in switches:
+                latency, loss = await ping_host(sw.ip_address)
+                db = SessionLocal()
+                try:
+                    db.add(
+                        SwitchMetric(
+                            switch_id=sw.id,
+                            latency_ms=latency,
+                            packet_loss_pct=loss,
+                            cpu_pct=None,
+                        )
+                    )
+                    sw_row = db.query(Switch).filter(Switch.id == sw.id).first()
+                    if sw_row:
+                        sw_row.status = "offline" if loss >= 100.0 else "online"
+                    db.commit()
+                finally:
+                    db.close()
+        except Exception as exc:
+            logger.error("Ping monitor error: %s", exc)
+
+        await asyncio.sleep(interval_seconds)

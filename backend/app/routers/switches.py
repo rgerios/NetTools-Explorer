@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user, require_admin
 from app.collectors.switch_collector import collect_switch_data
 from app.database import get_db
-from app.models import MacEntry, Site, Switch, SwitchPort, User, Vlan
+from app.models import MacEntry, Site, Switch, SwitchMetric, SwitchPort, User, Vlan
 from app.schemas import SwitchCreate, SwitchDetailOut, SwitchOut, SwitchUpdate
 
 router = APIRouter(prefix="/api/switches", tags=["switches"])
@@ -135,6 +136,56 @@ def search_macs(
     ]
 
 
+@router.get("/insights")
+def network_insights(
+    days: int = Query(7, ge=1, le=30),
+    switch_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    since = datetime.utcnow() - timedelta(days=days)
+    q = db.query(SwitchMetric).filter(SwitchMetric.recorded_at >= since)
+    if switch_id is not None:
+        q = q.filter(SwitchMetric.switch_id == switch_id)
+    rows = q.order_by(SwitchMetric.recorded_at.asc()).all()
+
+    # Aggregate by day (YYYY-MM-DD) for clean 7-day charts
+    buckets: dict[str, dict[str, list[float]]] = {}
+    for r in rows:
+        day_key = r.recorded_at.strftime("%Y-%m-%d")
+        if day_key not in buckets:
+            buckets[day_key] = {"lat": [], "loss": [], "cpu": []}
+        if r.latency_ms is not None:
+            buckets[day_key]["lat"].append(r.latency_ms)
+        buckets[day_key]["loss"].append(r.packet_loss_pct)
+        if r.cpu_pct is not None:
+            buckets[day_key]["cpu"].append(r.cpu_pct)
+
+    series = []
+    for day, vals in sorted(buckets.items()):
+        avg_lat = round(sum(vals["lat"]) / len(vals["lat"]), 2) if vals["lat"] else 0.0
+        avg_loss = round(sum(vals["loss"]) / len(vals["loss"]), 2) if vals["loss"] else 0.0
+        avg_cpu = round(sum(vals["cpu"]) / len(vals["cpu"]), 1) if vals["cpu"] else 0.0
+        series.append({
+            "date": day,
+            "latency_ms": avg_lat,
+            "packet_loss_pct": avg_loss,
+            "cpu_pct": avg_cpu,
+        })
+
+    all_lat = [r.latency_ms for r in rows if r.latency_ms is not None]
+    all_loss = [r.packet_loss_pct for r in rows]
+    all_cpu = [r.cpu_pct for r in rows if r.cpu_pct is not None]
+
+    return {
+        "days": days,
+        "avg_latency_ms": round(sum(all_lat) / len(all_lat), 2) if all_lat else 0.0,
+        "avg_packet_loss_pct": round(sum(all_loss) / len(all_loss), 2) if all_loss else 0.0,
+        "avg_cpu_pct": round(sum(all_cpu) / len(all_cpu), 1) if all_cpu else 0.0,
+        "series": series,
+    }
+
+
 @router.post("/demo/seed")
 def seed_demo_switches(
     db: Session = Depends(get_db),
@@ -186,6 +237,23 @@ def seed_demo_switches(
         db.add(Vlan(switch_id=sw.id, vlan_id=10, name="CORP_DATA", status="active"))
         db.add(Vlan(switch_id=sw.id, vlan_id=20, name="VOIP_MED", status="active"))
         db.add(MacEntry(switch_id=sw.id, mac_address=f"0011.2233.{sw.id:02d}01", vlan_id=10, port_name="Gi1/0/2", entry_type="dynamic"))
+
+        # Seed 7 days of ping latency, packet loss, and CPU metrics
+        now = datetime.utcnow()
+        for d in range(6, -1, -1):
+            ts = now - timedelta(days=d)
+            base_lat = 2.4 + (sw.id * 0.7) + ((d % 3) * 0.8)
+            loss = 0.0 if d != 2 else 1.5
+            cpu = 18.0 + (sw.id * 4.5) + ((6 - d) * 1.2)
+            db.add(
+                SwitchMetric(
+                    switch_id=sw.id,
+                    latency_ms=round(base_lat, 2),
+                    packet_loss_pct=loss,
+                    cpu_pct=round(cpu, 1),
+                    recorded_at=ts,
+                )
+            )
     db.commit()
     return {"message": "Ambiente de demonstração criado com sucesso"}
 

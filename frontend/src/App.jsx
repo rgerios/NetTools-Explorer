@@ -14,6 +14,7 @@ import {
   Shield,
   Terminal,
   Trash2,
+  TrendingUp,
   Upload,
   User as UserIcon,
   Wifi,
@@ -46,6 +47,8 @@ export default function App() {
   const [showAddSite, setShowAddSite] = useState(false);
 
   const [topology, setTopology] = useState({ nodes: [], edges: [] });
+  const [insights, setInsights] = useState({ avg_latency_ms: 0, avg_packet_loss_pct: 0, avg_cpu_pct: 0, series: [] });
+  const [insightsSwitchId, setInsightsSwitchId] = useState('');
   const [macQuery, setMacQuery] = useState('');
   const [macResults, setMacResults] = useState([]);
   const [syslogs, setSyslogs] = useState([]);
@@ -133,6 +136,12 @@ export default function App() {
     if (res.ok) setTopology(await res.json());
   };
 
+  const fetchInsights = async (swId = insightsSwitchId) => {
+    const q = swId ? `?days=7&switch_id=${swId}` : '?days=7';
+    const res = await authFetch(`${API}/switches/insights${q}`);
+    if (res.ok) setInsights(await res.json());
+  };
+
   const fetchSwitchDetail = async (id) => {
     const res = await authFetch(`${API}/switches/${id}`);
     if (res.ok) setSelectedSwitch(await res.json());
@@ -155,6 +164,7 @@ export default function App() {
     fetchSwitches();
     fetchStatusSummary();
     fetchTopology();
+    fetchInsights();
     fetchSyslogs();
   }, [token]);
 
@@ -338,6 +348,7 @@ export default function App() {
 
   const navItems = [
     { id: 'status', label: 'Status (Polling)', icon: Activity },
+    { id: 'insights', label: 'Network Insights', icon: TrendingUp },
     { id: 'switches', label: 'Switches', icon: Server },
     { id: 'topology', label: 'Topologia', icon: GitBranch },
     { id: 'macs', label: 'Busca MAC', icon: Search },
@@ -486,6 +497,87 @@ export default function App() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {tab === 'insights' && (
+          <div key="insights" className="space-y-6 animate-view">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold text-emerald-950">Network Insights (Últimos 7 dias)</h2>
+                <p className="text-xs text-emerald-700">Monitoramento contínuo de Ping (latência/perda) e desempenho de CPU</p>
+              </div>
+              <select
+                value={insightsSwitchId}
+                onChange={(e) => {
+                  setInsightsSwitchId(e.target.value);
+                  fetchInsights(e.target.value);
+                }}
+                className="bg-white border border-emerald-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-emerald-900"
+              >
+                <option value="">Todos os Switches</option>
+                {switches.map((sw) => (
+                  <option key={sw.id} value={sw.id}>{sw.name} ({sw.ip_address})</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-white border border-emerald-200/80 rounded-2xl p-4 shadow-sm">
+                <div className="text-xs text-emerald-600 font-medium">Latência Média (Ping)</div>
+                <div className="text-2xl font-bold text-emerald-950 mt-1">{insights.avg_latency_ms} ms</div>
+              </div>
+              <div className="bg-white border border-emerald-200/80 rounded-2xl p-4 shadow-sm">
+                <div className="text-xs text-emerald-600 font-medium">Perda de Pacotes Média</div>
+                <div className="text-2xl font-bold text-amber-600 mt-1">{insights.avg_packet_loss_pct}%</div>
+              </div>
+              <div className="bg-white border border-emerald-200/80 rounded-2xl p-4 shadow-sm">
+                <div className="text-xs text-emerald-600 font-medium">Uso Médio de CPU</div>
+                <div className="text-2xl font-bold text-emerald-700 mt-1">{insights.avg_cpu_pct}%</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {[
+                { key: 'latency_ms', title: 'Latência (ms)', color: '#10b981', unit: 'ms' },
+                { key: 'packet_loss_pct', title: 'Perda de Pacotes (%)', color: '#f59e0b', unit: '%' },
+                { key: 'cpu_pct', title: 'Desempenho de CPU (%)', color: '#059669', unit: '%' },
+              ].map((chart) => {
+                const pts = insights.series || [];
+                const maxVal = Math.max(...pts.map((p) => p[chart.key] || 0), 1);
+                const poly = pts
+                  .map((p, i) => {
+                    const x = pts.length > 1 ? 20 + (i * 260) / (pts.length - 1) : 150;
+                    const y = 110 - ((p[chart.key] || 0) / maxVal) * 85;
+                    return `${x},${y}`;
+                  })
+                  .join(' ');
+                return (
+                  <div key={chart.key} className="bg-white border border-emerald-200/80 rounded-2xl p-4 shadow-sm space-y-2">
+                    <div className="text-sm font-bold text-emerald-950">{chart.title}</div>
+                    {pts.length > 0 ? (
+                      <svg viewBox="0 0 300 130" className="w-full h-36">
+                        <polyline fill="none" stroke={chart.color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={poly} />
+                        {pts.map((p, i) => {
+                          const x = pts.length > 1 ? 20 + (i * 260) / (pts.length - 1) : 150;
+                          const y = 110 - ((p[chart.key] || 0) / maxVal) * 85;
+                          return (
+                            <g key={p.date}>
+                              <circle cx={x} cy={y} r="4" fill={chart.color} />
+                              <text x={x} y="126" textAnchor="middle" className="fill-emerald-700 text-[8px]">
+                                {p.date.slice(5)}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    ) : (
+                      <div className="h-36 flex items-center justify-center text-xs text-emerald-600/70">Sem dados nos últimos 7 dias</div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

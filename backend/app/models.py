@@ -55,7 +55,21 @@ class Switch(Base):
     vlans: Mapped[list["Vlan"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     mac_entries: Mapped[list["MacEntry"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     syslogs: Mapped[list["SyslogMessage"]] = relationship(back_populates="switch")
+    metrics: Mapped[list["SwitchMetric"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     site: Mapped[Optional["Site"]] = relationship(back_populates="switches")
+
+
+class SwitchMetric(Base):
+    __tablename__ = "switch_metrics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    latency_ms: Mapped[Optional[float]] = mapped_column(nullable=True)
+    packet_loss_pct: Mapped[float] = mapped_column(default=0.0)
+    cpu_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+
+    switch: Mapped["Switch"] = relationship(back_populates="metrics")
 
 
 class SwitchPort(Base):
