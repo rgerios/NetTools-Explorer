@@ -1,0 +1,111 @@
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict
+
+
+class SwitchBase(BaseModel):
+    name: str
+    ip_address: str
+    vendor: str = "cisco_ios"
+    protocol: str = "ssh"
+    port: int = 22
+    username: str
+    password: str
+    enable_secret: Optional[str] = None
+
+
+class SwitchCreate(SwitchBase):
+    pass
+
+
+class SwitchUpdate(BaseModel):
+    name: Optional[str] = None
+    ip_address: Optional[str] = None
+    vendor: Optional[str] = None
+    protocol: Optional[str] = None
+    port: Optional[int] = None
+    username: Optional[str] = None
+    password: Optional[str] = None
+    enable_secret: Optional[str] = None
+
+
+class SwitchPortOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    description: Optional[str] = None
+    status: str
+    speed: Optional[str] = None
+    duplex: Optional[str] = None
+    port_type: str
+    native_vlan: Optional[int] = None
+    allowed_vlans: Optional[str] = None
+    is_uplink: bool
+    uplink_remote_device: Optional[str] = None
+    uplink_remote_port: Optional[str] = None
+
+
+class VlanOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    vlan_id: int
+    name: str
+    status: str
+
+
+class MacEntryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    mac_address: str
+    vlan_id: Optional[int] = None
+    port_name: str
+    entry_type: str
+    last_seen: datetime
+
+
+class SwitchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    ip_address: str
+    vendor: str
+    protocol: str
+    port: int
+    username: str
+    hostname: Optional[str] = None
+    model: Optional[str] = None
+    os_version: Optional[str] = None
+    serial_number: Optional[str] = None
+    status: str
+    last_collected_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class SwitchDetailOut(SwitchOut):
+    ports: list[SwitchPortOut] = []
+    vlans: list[VlanOut] = []
+    mac_entries: list[MacEntryOut] = []
+
+
+class SyslogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    switch_id: Optional[int] = None
+    source_ip: str
+    facility: Optional[int] = None
+    severity: int
+    severity_label: str
+    mnemonic: Optional[str] = None
+    message: str
+    raw_message: str
+    timestamp: Optional[datetime] = None
+    received_at: datetime
+    source_type: str
+
+
+class SyslogStatsOut(BaseModel):
+    total: int
+    by_severity: dict[str, int]
+    top_mnemonics: list[dict[str, object]]
+    top_sources: list[dict[str, object]]

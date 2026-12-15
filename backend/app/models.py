@@ -1,0 +1,100 @@
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+class Switch(Base):
+    __tablename__ = "switches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    ip_address: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    vendor: Mapped[str] = mapped_column(String(64), default="cisco_ios")
+    protocol: Mapped[str] = mapped_column(String(16), default="ssh")  # ssh | telnet
+    port: Mapped[int] = mapped_column(Integer, default=22)
+    username: Mapped[str] = mapped_column(String(120), nullable=False)
+    password: Mapped[str] = mapped_column(String(255), nullable=False)
+    enable_secret: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    hostname: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    os_version: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    serial_number: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="unknown")  # online | offline | unknown
+    last_collected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    ports: Mapped[list["SwitchPort"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
+    vlans: Mapped[list["Vlan"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
+    mac_entries: Mapped[list["MacEntry"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
+    syslogs: Mapped[list["SyslogMessage"]] = relationship(back_populates="switch")
+
+
+class SwitchPort(Base):
+    __tablename__ = "switch_ports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="down")  # up | down | err-disabled
+    speed: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    duplex: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    port_type: Mapped[str] = mapped_column(String(32), default="access")  # access | trunk | routed
+    native_vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    allowed_vlans: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    is_uplink: Mapped[bool] = mapped_column(Boolean, default=False)
+    uplink_remote_device: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    uplink_remote_port: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+    switch: Mapped["Switch"] = relationship(back_populates="ports")
+
+
+class Vlan(Base):
+    __tablename__ = "vlans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    vlan_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="active")
+
+    switch: Mapped["Switch"] = relationship(back_populates="vlans")
+
+
+class MacEntry(Base):
+    __tablename__ = "mac_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    mac_address: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    vlan_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    port_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    entry_type: Mapped[str] = mapped_column(String(32), default="dynamic")
+    last_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    switch: Mapped["Switch"] = relationship(back_populates="mac_entries")
+
+
+class SyslogMessage(Base):
+    __tablename__ = "syslog_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), nullable=True, index=True)
+    source_ip: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    facility: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    severity: Mapped[int] = mapped_column(Integer, default=6, index=True)
+    severity_label: Mapped[str] = mapped_column(String(16), default="INFO")
+    mnemonic: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    raw_message: Mapped[str] = mapped_column(Text, nullable=False)
+    timestamp: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    source_type: Mapped[str] = mapped_column(String(16), default="udp")  # udp | tcp | file
+
+    switch: Mapped[Optional["Switch"]] = relationship(back_populates="syslogs")

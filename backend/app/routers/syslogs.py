@@ -1,0 +1,96 @@
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Switch, SyslogMessage
+from app.schemas import SyslogOut, SyslogStatsOut
+from app.syslog.parser import parse_syslog_line
+
+router = APIRouter(prefix="/api/syslogs", tags=["syslogs"])
+
+
+@router.get("", response_model=list[SyslogOut])
+def list_syslogs(
+    severity: Optional[int] = Query(None, ge=0, le=7),
+    source_ip: Optional[str] = None,
+    mnemonic: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    q = db.query(SyslogMessage)
+    if severity is not None:
+        q = q.filter(SyslogMessage.severity <= severity)
+    if source_ip:
+        q = q.filter(SyslogMessage.source_ip == source_ip)
+    if mnemonic:
+        q = q.filter(SyslogMessage.mnemonic.ilike(f"%{mnemonic}%"))
+    if search:
+        q = q.filter(SyslogMessage.message.ilike(f"%{search}%"))
+    return q.order_by(SyslogMessage.received_at.desc()).limit(limit).all()
+
+
+@router.get("/stats", response_model=SyslogStatsOut)
+def syslog_stats(db: Session = Depends(get_db)):
+    total = db.query(func.count(SyslogMessage.id)).scalar() or 0
+    sev_rows = (
+        db.query(SyslogMessage.severity_label, func.count(SyslogMessage.id))
+        .group_by(SyslogMessage.severity_label)
+        .all()
+    )
+    by_severity = {label: count for label, count in sev_rows}
+
+    mnem_rows = (
+        db.query(SyslogMessage.mnemonic, func.count(SyslogMessage.id).label("cnt"))
+        .filter(SyslogMessage.mnemonic.isnot(None))
+        .group_by(SyslogMessage.mnemonic)
+        .order_by(func.count(SyslogMessage.id).desc())
+        .limit(10)
+        .all()
+    )
+    top_mnemonics = [{"mnemonic": m, "count": c} for m, c in mnem_rows]
+
+    src_rows = (
+        db.query(SyslogMessage.source_ip, func.count(SyslogMessage.id).label("cnt"))
+        .group_by(SyslogMessage.source_ip)
+        .order_by(func.count(SyslogMessage.id).desc())
+        .limit(10)
+        .all()
+    )
+    top_sources = [{"source_ip": s, "count": c} for s, c in src_rows]
+
+    return SyslogStatsOut(
+        total=total,
+        by_severity=by_severity,
+        top_mnemonics=top_mnemonics,
+        top_sources=top_sources,
+    )
+
+
+@router.post("/upload")
+async def upload_syslog_file(
+    file: UploadFile = File(...),
+    source_ip: str = Form("0.0.0.0"),
+    db: Session = Depends(get_db),
+):
+    content = await file.read()
+    lines = content.decode("utf-8", errors="replace").splitlines()
+    sw = db.query(Switch).filter(Switch.ip_address == source_ip).first()
+    inserted = 0
+    for line in lines:
+        if not line.strip():
+            continue
+        parsed = parse_syslog_line(line, source_ip=source_ip)
+        db.add(
+            SyslogMessage(
+                switch_id=sw.id if sw else None,
+                source_type="file",
+                **parsed,
+            )
+        )
+        inserted += 1
+    db.commit()
+    return {"filename": file.filename, "inserted": inserted}

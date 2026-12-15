@@ -1,0 +1,88 @@
+from datetime import datetime
+from typing import Any
+
+from netmiko import ConnectHandler
+from sqlalchemy.orm import Session
+
+from app.collectors.parsers import (
+    parse_cisco_interfaces_status,
+    parse_cisco_mac_table,
+    parse_cisco_vlans,
+    parse_neighbors,
+)
+from app.models import MacEntry, Switch, SwitchPort, Vlan
+
+
+def _resolve_netmiko_device_type(vendor: str, protocol: str) -> str:
+    if protocol.lower() == "telnet":
+        if vendor.startswith("cisco"):
+            return "cisco_ios_telnet"
+        return f"{vendor}_telnet"
+    return vendor
+
+
+def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
+    """Connect to a switch via SSH or Telnet, collect state, and persist to PostgreSQL."""
+    device_type = _resolve_netmiko_device_type(switch.vendor, switch.protocol)
+    conn_params: dict[str, Any] = {
+        "device_type": device_type,
+        "host": switch.ip_address,
+        "username": switch.username,
+        "password": switch.password,
+        "port": switch.port,
+        "timeout": 15,
+    }
+    if switch.enable_secret:
+        conn_params["secret"] = switch.enable_secret
+
+    try:
+        with ConnectHandler(**conn_params) as conn:
+            if switch.enable_secret:
+                conn.enable()
+
+            int_out = conn.send_command("show interfaces status")
+            vlan_out = conn.send_command("show vlan brief")
+            mac_out = conn.send_command("show mac address-table")
+            cdp_out = conn.send_command("show cdp neighbors")
+            lldp_out = conn.send_command("show lldp neighbors")
+
+        ports_data = parse_cisco_interfaces_status(int_out)
+        vlans_data = parse_cisco_vlans(vlan_out)
+        macs_data = parse_cisco_mac_table(mac_out)
+
+        neighbors = parse_neighbors(cdp_out)
+        neighbors.update(parse_neighbors(lldp_out))
+
+        for p in ports_data:
+            for local_p, rem in neighbors.items():
+                if p["name"].lower().startswith(local_p.lower()[:4]) and local_p[-3:] in p["name"]:
+                    p["is_uplink"] = True
+                    p["uplink_remote_device"] = rem["remote_device"]
+                    p["uplink_remote_port"] = rem["remote_port"]
+
+        # Replace existing snapshot for this switch
+        db.query(SwitchPort).filter(SwitchPort.switch_id == switch.id).delete()
+        db.query(Vlan).filter(Vlan.switch_id == switch.id).delete()
+        db.query(MacEntry).filter(MacEntry.switch_id == switch.id).delete()
+
+        for p in ports_data:
+            db.add(SwitchPort(switch_id=switch.id, **p))
+        for v in vlans_data:
+            db.add(Vlan(switch_id=switch.id, **v))
+        for m in macs_data:
+            db.add(MacEntry(switch_id=switch.id, **m))
+
+        switch.status = "online"
+        switch.last_collected_at = datetime.utcnow()
+        db.commit()
+
+        return {
+            "status": "online",
+            "ports_collected": len(ports_data),
+            "vlans_collected": len(vlans_data),
+            "macs_collected": len(macs_data),
+        }
+    except Exception as exc:
+        switch.status = "offline"
+        db.commit()
+        raise RuntimeError(f"Failed to collect from {switch.ip_address}: {exc}") from exc
