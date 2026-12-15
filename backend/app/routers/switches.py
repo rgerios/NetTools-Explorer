@@ -135,6 +135,61 @@ def search_macs(
     ]
 
 
+@router.post("/demo/seed")
+def seed_demo_switches(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    if db.query(Switch).count() > 0:
+        return {"message": "Já existem switches cadastrados"}
+
+    sites = {s.name: s.id for s in db.query(Site).all()}
+    demo_specs = [
+        ("SW-HOSP-CORE-01", "10.10.0.1", sites.get("Hospital"), "cisco_ios", "Catalyst 9300-48P", "online"),
+        ("SW-HOSP-ACC-01", "10.10.0.11", sites.get("Hospital"), "cisco_ios", "Catalyst 2960X-24PS", "online"),
+        ("SW-CLIN-ACC-02", "10.20.0.12", sites.get("Clínica X"), "dell_os10", "PowerSwitch N3224P", "online"),
+        ("SW-ADM-DIST-01", "10.30.0.5", sites.get("Sede Adm"), "extreme_exos", "ExtremeXOS X440-G2", "online"),
+    ]
+    for name, ip, site_id, vendor, model, st in demo_specs:
+        sw = Switch(
+            name=name,
+            ip_address=ip,
+            site_id=site_id,
+            vendor=vendor,
+            model=model,
+            protocol="ssh",
+            port=22,
+            username="admin",
+            password="demo",
+            status=st,
+        )
+        db.add(sw)
+        db.flush()
+        for i in range(1, 25):
+            is_up = i <= 16 or i == 24
+            is_uplink = i == 24
+            db.add(
+                SwitchPort(
+                    switch_id=sw.id,
+                    name=f"Gi1/0/{i}",
+                    description="Uplink Core" if is_uplink else (f"Estação {i:02d}" if is_up else None),
+                    status="up" if is_up else "down",
+                    port_type="trunk" if is_uplink else "access",
+                    native_vlan=None if is_uplink else (10 if i % 2 == 0 else 20),
+                    speed="a-1000",
+                    duplex="a-full",
+                    is_uplink=is_uplink,
+                    uplink_remote_device="SW-HOSP-CORE-01" if (is_uplink and name != "SW-HOSP-CORE-01") else None,
+                    uplink_remote_port="Te1/1/1" if (is_uplink and name != "SW-HOSP-CORE-01") else None,
+                )
+            )
+        db.add(Vlan(switch_id=sw.id, vlan_id=10, name="CORP_DATA", status="active"))
+        db.add(Vlan(switch_id=sw.id, vlan_id=20, name="VOIP_MED", status="active"))
+        db.add(MacEntry(switch_id=sw.id, mac_address=f"0011.2233.{sw.id:02d}01", vlan_id=10, port_name="Gi1/0/2", entry_type="dynamic"))
+    db.commit()
+    return {"message": "Ambiente de demonstração criado com sucesso"}
+
+
 @router.get("/{switch_id}", response_model=SwitchDetailOut)
 def get_switch(
     switch_id: int,

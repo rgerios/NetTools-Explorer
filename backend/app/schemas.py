@@ -41,6 +41,8 @@ class SwitchBase(BaseModel):
     ip_address: str
     site_id: Optional[int] = None
     vendor: str = "cisco_ios"
+    model: Optional[str] = None
+    image_url: Optional[str] = None
     protocol: str = "ssh"
     port: int = 22
     username: str
@@ -57,6 +59,8 @@ class SwitchUpdate(BaseModel):
     ip_address: Optional[str] = None
     site_id: Optional[int] = None
     vendor: Optional[str] = None
+    model: Optional[str] = None
+    image_url: Optional[str] = None
     protocol: Optional[str] = None
     port: Optional[int] = None
     username: Optional[str] = None
@@ -110,6 +114,7 @@ class SwitchOut(BaseModel):
     username: str
     hostname: Optional[str] = None
     model: Optional[str] = None
+    image_url: Optional[str] = None
     os_version: Optional[str] = None
     serial_number: Optional[str] = None
     status: str

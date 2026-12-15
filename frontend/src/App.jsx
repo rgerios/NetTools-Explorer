@@ -57,6 +57,8 @@ export default function App() {
     ip_address: '',
     site_id: '',
     vendor: 'cisco_ios',
+    model: '',
+    image_url: '',
     protocol: 'ssh',
     port: 22,
     username: '',
@@ -221,6 +223,15 @@ export default function App() {
       if (selectedSwitch?.id === id) setSelectedSwitch(null);
       fetchSwitches();
       fetchStatusSummary();
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    const res = await authFetch(`${API}/switches/demo/seed`, { method: 'POST' });
+    if (res.ok) {
+      await fetchSwitches();
+      await fetchStatusSummary();
+      await fetchTopology();
     }
   };
 
@@ -572,8 +583,16 @@ export default function App() {
                   </div>
                 ))}
                 {switches.length === 0 && (
-                  <div className="text-xs text-emerald-700/70 text-center py-10 bg-white rounded-2xl border border-dashed border-emerald-200">
-                    Nenhum switch nesta localidade.
+                  <div className="text-xs text-emerald-700/70 text-center py-8 px-4 bg-white rounded-2xl border border-dashed border-emerald-200 space-y-3">
+                    <div>Nenhum switch nesta localidade.</div>
+                    {isAdmin && (
+                      <button
+                        onClick={handleSeedDemo}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-semibold transition"
+                      >
+                        Carregar Demo Enterprise
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -604,7 +623,47 @@ export default function App() {
                     </div>
 
                     {switchDetailTab === 'ports' && (
-                      <div className="overflow-x-auto">
+                      <div className="space-y-4">
+                        {/* Hardware Model & Visual Front-Panel LEDs */}
+                        <div className="bg-emerald-950 text-emerald-50 rounded-2xl p-4 space-y-3 shadow-inner">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
+                                Painel Frontal • {selectedSwitch.model || selectedSwitch.vendor}
+                              </div>
+                              <div className="text-xs text-emerald-200/80">
+                                Verde: Conectada • Azul/Ciano: Uplink • Cinza: Desconectada
+                              </div>
+                            </div>
+                            {selectedSwitch.image_url && (
+                              <img
+                                src={selectedSwitch.image_url}
+                                alt={selectedSwitch.model || selectedSwitch.name}
+                                className="h-12 rounded-lg border border-emerald-700 object-contain bg-white/90 px-2"
+                              />
+                            )}
+                          </div>
+                          <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5 pt-1">
+                            {selectedSwitch.ports?.map((p, idx) => (
+                              <div
+                                key={p.id}
+                                title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.is_uplink ? ' | UPLINK' : ''}`}
+                                className={`h-8 rounded-md border flex flex-col items-center justify-center text-[10px] font-mono transition transform hover:scale-105 cursor-default ${
+                                  p.is_uplink && p.status === 'up'
+                                    ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200'
+                                    : p.status === 'up'
+                                    ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
+                                    : 'bg-slate-800/80 border-slate-700 text-slate-500'
+                                }`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full mb-0.5 ${p.is_uplink ? 'bg-cyan-300' : p.status === 'up' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                                {idx + 1}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead className="text-emerald-700 border-b border-emerald-100">
                             <tr>
@@ -638,6 +697,7 @@ export default function App() {
                             ))}
                           </tbody>
                         </table>
+                      </div>
                       </div>
                     )}
 
@@ -675,6 +735,7 @@ export default function App() {
                           </tbody>
                         </table>
                       </div>
+                      </div>
                     )}
                   </div>
                 ) : (
@@ -693,6 +754,52 @@ export default function App() {
               <h2 className="text-xl font-bold text-emerald-950">Topologia & Uplinks</h2>
               <p className="text-xs text-emerald-700">Mapeamento automático de vizinhos CDP/LLDP e links de uplink</p>
             </div>
+
+            {/* Interactive SVG Topology Graph */}
+            {topology.nodes.length > 0 && (
+              <div className="bg-white border border-emerald-200/80 rounded-2xl p-4 shadow-sm overflow-x-auto">
+                <svg viewBox="0 0 800 280" className="w-full h-64">
+                  {topology.nodes.map((node, i) => {
+                    const cols = Math.max(topology.nodes.length, 1);
+                    const x = 100 + (i * 600) / Math.max(cols - 1, 1);
+                    const y = i === 0 ? 70 : 210;
+                    const coreX = 100;
+                    const coreY = 70;
+                    return (
+                      <g key={node.id}>
+                        {i > 0 && (
+                          <line
+                            x1={x}
+                            y1={y}
+                            x2={coreX}
+                            y2={coreY}
+                            stroke="#34d399"
+                            strokeWidth="2.5"
+                            strokeDasharray="6 4"
+                          />
+                        )}
+                        <rect
+                          x={x - 75}
+                          y={y - 26}
+                          width="150"
+                          height="52"
+                          rx="14"
+                          fill="#ecfdf5"
+                          stroke="#10b981"
+                          strokeWidth="2"
+                        />
+                        <text x={x} y={y - 4} textAnchor="middle" className="fill-emerald-950 text-[11px] font-bold">
+                          {node.name}
+                        </text>
+                        <text x={x} y={y + 13} textAnchor="middle" className="fill-emerald-700 text-[10px] font-mono">
+                          {node.ip_address} • {node.site_name}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {topology.nodes.map((node) => {
                 const nodeEdges = topology.edges.filter((e) => e.source_id === node.id);
@@ -861,6 +968,10 @@ export default function App() {
             <h3 className="text-base font-bold text-emerald-950">Adicionar Switch</h3>
             <input required placeholder="Nome (ex: SW-HOSP-01)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full bg-emerald-50/50 border border-emerald-200 rounded-xl px-3 py-2 text-sm" />
             <input required placeholder="IP (ex: 10.0.0.1)" value={form.ip_address} onChange={(e) => setForm({ ...form, ip_address: e.target.value })} className="w-full bg-emerald-50/50 border border-emerald-200 rounded-xl px-3 py-2 text-sm" />
+            <div className="grid grid-cols-2 gap-2">
+              <input placeholder="Modelo (ex: Catalyst 9300)" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="bg-emerald-50/50 border border-emerald-200 rounded-xl px-3 py-2 text-sm" />
+              <input placeholder="URL da Imagem (opcional)" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} className="bg-emerald-50/50 border border-emerald-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
             <select value={form.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })} className="w-full bg-emerald-50/50 border border-emerald-200 rounded-xl px-3 py-2 text-sm">
               <option value="">Selecione a Localidade...</option>
               {sites.map((s) => (

@@ -44,6 +44,7 @@ class Switch(Base):
 
     hostname: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     model: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     os_version: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     serial_number: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="unknown")  # online | offline | unknown
