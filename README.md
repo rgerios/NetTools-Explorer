@@ -33,6 +33,13 @@ Mapeamento automático de vizinhos **CDP/LLDP** conectando switches de acesso, d
 
 ---
 
+### 4. Network Insights (Ping Contínuo & CPU — Últimos 7 dias)
+Monitoramento contínuo via **Ping** (latência em ms e perda de pacotes %) e desempenho de **CPU** capturados pelo polling, com gráficos de acompanhamento dos últimos 7 dias por switch ou visão global.
+
+![Network Insights 7 dias](docs/images/network-insights.jpg)
+
+---
+
 ## Arquitetura em Containers
 
 Cada função roda em seu próprio container via `docker-compose.yml`:
