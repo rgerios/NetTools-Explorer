@@ -2,30 +2,20 @@
 
 Aplicação Web para documentação de switches (uplinks, VLANs, MACs conectados e portas) via **SSH / Telnet**, com receptor e analisador de **Syslogs** (UDP/TCP em tempo real e importação de arquivos `.log`).
 
-## Stack
-- **Backend**: Python, FastAPI, SQLAlchemy, Netmiko, PostgreSQL
-- **Frontend**: React, Vite, Tailwind CSS
+## Arquitetura em Containers
+Cada função roda em seu próprio container via `docker-compose.yml`:
+1. **`postgres`** (`nettools_postgres`): Banco de dados PostgreSQL 16.
+2. **`backend`** (`nettools_backend`): API FastAPI + coletores SSH/Telnet (`:8000`).
+3. **`syslog`** (`nettools_syslog`): Receptor Syslog UDP/TCP dedicado (`:5514/udp`, `:5514/tcp`).
+4. **`frontend`** (`nettools_frontend`): Interface React + Nginx com proxy reverso para `/api` (`:3000`).
 
-## Como rodar
+## Como subir tudo com Docker
 
-1. **Banco de Dados (PostgreSQL)**:
-   ```bash
-   cp .env.example .env
-   docker compose up -d
-   ```
+```bash
+docker compose up -d --build
+```
 
-2. **Backend**:
-   ```bash
-   cd backend
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   uvicorn app.main:app --reload --port 8000
-   ```
-
-3. **Frontend**:
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
+Acesse:
+- **Frontend**: http://localhost:3000
+- **API / Docs**: http://localhost:8000/docs
+- **Syslog**: UDP/TCP na porta `5514`

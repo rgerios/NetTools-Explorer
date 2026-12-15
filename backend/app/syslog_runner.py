@@ -1,0 +1,39 @@
+import asyncio
+import logging
+import signal
+
+from app.config import settings
+from app.database import Base, engine
+from app.syslog.server import start_syslog_servers
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logger = logging.getLogger("syslog_runner")
+
+
+async def main() -> None:
+    Base.metadata.create_all(bind=engine)
+    udp_transport, tcp_server = await start_syslog_servers(
+        settings.syslog_udp_port, settings.syslog_tcp_port
+    )
+    stop_event = asyncio.Event()
+
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop_event.set)
+
+    logger.info(
+        "Syslog collector container running (UDP:%d, TCP:%d)",
+        settings.syslog_udp_port,
+        settings.syslog_tcp_port,
+    )
+    await stop_event.wait()
+
+    if udp_transport:
+        udp_transport.close()
+    if tcp_server:
+        tcp_server.close()
+        await tcp_server.wait_closed()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

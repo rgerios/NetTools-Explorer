@@ -12,9 +12,12 @@ from app.syslog.server import start_syslog_servers
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    udp_transport, tcp_server = await start_syslog_servers(
-        settings.syslog_udp_port, settings.syslog_tcp_port
-    )
+    udp_transport = None
+    tcp_server = None
+    if settings.enable_embedded_syslog:
+        udp_transport, tcp_server = await start_syslog_servers(
+            settings.syslog_udp_port, settings.syslog_tcp_port
+        )
     yield
     if udp_transport:
         udp_transport.close()

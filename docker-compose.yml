@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -13,6 +11,56 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nettools -d nettools_explorer"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nettools_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://nettools:nettools_secret@postgres:5432/nettools_explorer
+      ENABLE_EMBEDDED_SYSLOG: "false"
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+    ports:
+      - "8000:8000"
+
+  syslog:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nettools_syslog
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "-m", "app.syslog_runner"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://nettools:nettools_secret@postgres:5432/nettools_explorer
+      SYSLOG_UDP_PORT: 5514
+      SYSLOG_TCP_PORT: 5514
+    ports:
+      - "5514:5514/udp"
+      - "5514:5514/tcp"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: nettools_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
 
 volumes:
   pgdata:
