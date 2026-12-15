@@ -7,10 +7,32 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), default="analyst")  # admin | analyst
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Site(Base):
+    __tablename__ = "sites"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    color: Mapped[str] = mapped_column(String(32), default="#10b981")
+
+    switches: Mapped[list["Switch"]] = relationship(back_populates="site")
+
+
 class Switch(Base):
     __tablename__ = "switches"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     ip_address: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     vendor: Mapped[str] = mapped_column(String(64), default="cisco_ios")
@@ -32,6 +54,7 @@ class Switch(Base):
     vlans: Mapped[list["Vlan"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     mac_entries: Mapped[list["MacEntry"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     syslogs: Mapped[list["SyslogMessage"]] = relationship(back_populates="switch")
+    site: Mapped[Optional["Site"]] = relationship(back_populates="switches")
 
 
 class SwitchPort(Base):

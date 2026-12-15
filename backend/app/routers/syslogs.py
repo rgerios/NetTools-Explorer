@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user, require_admin
 from app.database import get_db
-from app.models import Switch, SyslogMessage
+from app.models import Switch, SyslogMessage, User
 from app.schemas import SyslogOut, SyslogStatsOut
 from app.syslog.parser import parse_syslog_line
 
@@ -20,6 +21,7 @@ def list_syslogs(
     search: Optional[str] = None,
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
     q = db.query(SyslogMessage)
     if severity is not None:
@@ -34,7 +36,10 @@ def list_syslogs(
 
 
 @router.get("/stats", response_model=SyslogStatsOut)
-def syslog_stats(db: Session = Depends(get_db)):
+def syslog_stats(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     total = db.query(func.count(SyslogMessage.id)).scalar() or 0
     sev_rows = (
         db.query(SyslogMessage.severity_label, func.count(SyslogMessage.id))
@@ -75,6 +80,7 @@ async def upload_syslog_file(
     file: UploadFile = File(...),
     source_ip: str = Form("0.0.0.0"),
     db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
 ):
     content = await file.read()
     lines = content.decode("utf-8", errors="replace").splitlines()

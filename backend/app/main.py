@@ -3,15 +3,33 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.auth import hash_password
 from app.config import settings
-from app.database import Base, engine
-from app.routers import switches, syslogs
+from app.database import Base, SessionLocal, engine
+from app.models import Site, User
+from app.routers import auth, sites, switches, syslogs
 from app.syslog.server import start_syslog_servers
+
+
+def _seed_defaults() -> None:
+    db = SessionLocal()
+    try:
+        if db.query(User).count() == 0:
+            db.add(User(username="admin", password_hash=hash_password("admin123"), role="admin"))
+            db.add(User(username="analista", password_hash=hash_password("analista123"), role="analyst"))
+        if db.query(Site).count() == 0:
+            db.add(Site(name="Hospital", description="Switches do complexo hospitalar", color="#10b981"))
+            db.add(Site(name="Clínica X", description="Unidade Clínica X", color="#059669"))
+            db.add(Site(name="Sede Adm", description="Prédio administrativo", color="#34d399"))
+        db.commit()
+    finally:
+        db.close()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _seed_defaults()
     udp_transport = None
     tcp_server = None
     if settings.enable_embedded_syslog:
@@ -37,6 +55,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
+app.include_router(sites.router)
 app.include_router(switches.router)
 app.include_router(syslogs.router)
 

@@ -4,9 +4,42 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict
 
 
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    username: str
+    role: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class SiteCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+    color: str = "#10b981"
+
+
+class SiteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    description: Optional[str] = None
+    color: str
+
+
 class SwitchBase(BaseModel):
     name: str
     ip_address: str
+    site_id: Optional[int] = None
     vendor: str = "cisco_ios"
     protocol: str = "ssh"
     port: int = 22
@@ -22,6 +55,7 @@ class SwitchCreate(SwitchBase):
 class SwitchUpdate(BaseModel):
     name: Optional[str] = None
     ip_address: Optional[str] = None
+    site_id: Optional[int] = None
     vendor: Optional[str] = None
     protocol: Optional[str] = None
     port: Optional[int] = None
@@ -67,6 +101,7 @@ class MacEntryOut(BaseModel):
 class SwitchOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    site_id: Optional[int] = None
     name: str
     ip_address: str
     vendor: str
