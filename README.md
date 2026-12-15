@@ -1,6 +1,35 @@
 # NetTools Explorer
 
-Aplicação Web em tema **verde pastel** para documentação de switches (uplinks, VLANs, MACs conectados e portas) via **SSH / Telnet**, com **controle de acesso (Admin / Analista)**, separação por **Localidades** (ex.: *Hospital*, *Clínica X*, *Sede Adm*), **Topologia**, **Status com Polling** e receptor/analisador de **Syslogs** (UDP/TCP em tempo real e importação de arquivos `.log`).
+![Python](https://img.shields.io/badge/Python-3.11-10b981?style=for-the-badge&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-059669?style=for-the-badge&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18-34d399?style=for-the-badge&logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-065f46?style=for-the-badge&logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-10b981?style=for-the-badge&logo=docker&logoColor=white)
+
+Aplicação Web Enterprise em tema **verde pastel** para **documentação automatizada de switches** (uplinks, VLANs, MACs conectados e portas) via **SSH / Telnet**, com **controle de acesso (Admin / Analista)**, separação por **Localidades** (*Hospital*, *Clínica X*, *Sede Adm*), **Topologia interativa**, **Status com Polling** e receptor/analisador de **Syslogs** (UDP/TCP em tempo real e importação de arquivos `.log`).
+
+---
+
+## Telas da Aplicação
+
+### 1. Dashboard de Status (Polling Automático) & Localidades
+Monitoramento periódico a cada **15 segundos** com visão consolidada por localidade (*Hospital*, *Clínica X*, *Sede Adm*), switches online/offline e portas ativas.
+
+![Dashboard Status e Polling](docs/images/dashboard-status.jpg)
+
+---
+
+### 2. Painel Frontal de Portas (LEDs) & Foto do Modelo
+Ao selecionar um switch, o sistema exibe o **painel frontal estilo rack** com LEDs coloridos (**verde** = conectada, **ciano** = uplink, **cinza** = desconectada), foto ilustrativa do modelo, tabela de portas, VLANs e tabela MAC.
+
+![Painel Frontal do Switch](docs/images/switch-front-panel.jpg)
+
+---
+
+### 3. Topologia Enterprise & Analisador de Syslogs
+Mapeamento automático de vizinhos **CDP/LLDP** conectando switches de acesso, distribuição e core, integrado ao analisador de **Syslogs** em tempo real (UDP/TCP `:5514`) com classificação por severidade e `mnemonic`.
+
+![Topologia e Analisador de Syslogs](docs/images/topology-syslog.jpg)
 
 ---
 
@@ -38,67 +67,5 @@ Acesse:
 ### Perfis de Acesso (Login)
 | Perfil | Usuário | Senha | Permissões |
 | :--- | :--- | :--- | :--- |
-| **Administrador** | `admin` | `admin123` | Acesso total: cadastrar/excluir switches e localidades, disparar coletas SSH/Telnet, importar `.log` |
+| **Administrador** | `admin` | `admin123` | Acesso total: cadastrar/excluir switches e localidades, carregar demo, disparar coletas SSH/Telnet, importar `.log` |
 | **Analista** | `analista` | `analista123` | Somente leitura: visualizar Status, Topologia, Portas/VLANs, buscar MACs e analisar Syslogs |
-
----
-
-## Telas e Ilustrações de Uso
-
-### 1. Status (Polling Automático) & Localidades
-A tela inicial faz **polling automático a cada 15 segundos** (com opção de pausar) exibindo o resumo de saúde por localidade (*Hospital*, *Clínica X*, *Sede Adm*):
-
-```text
-+-----------------------------------------------------------------------+
-|  Status & Polling                      [● Polling Ativo (15s)] [Atual] |
-+-----------------+-----------------+-----------------+-----------------+
-| Total Switches  | Online          | Portas Ativas   | Localidades     |
-|       60        |       58        |   1.420 / 1.920 |        3        |
-+-----------------+-----------------+-----------------+-----------------+
-| Switch          | Localidade      | IP          | Status | Portas Up  |
-| SW-HOSP-CORE-01 | Hospital        | 10.10.0.1   | online | 44 / 48    |
-| SW-CLIN-ACC-02  | Clínica X       | 10.20.0.12  | online | 18 / 24    |
-| SW-ADM-DIST-01  | Sede Adm        | 10.30.0.5   | online | 22 / 24    |
-+-----------------------------------------------------------------------+
-```
-
-### 2. Topologia & Uplinks (CDP / LLDP)
-Mapeamento automático dos links de uplink entre switches de acesso, distribuição e core:
-
-```mermaid
-flowchart TD
-    CORE["SW-HOSP-CORE-01 (10.10.0.1) - Hospital"]
-    ACC1["SW-HOSP-ACC-01 (10.10.0.11) - Hospital"]
-    CLIN["SW-CLIN-ACC-02 (10.20.0.12) - Clínica X"]
-    ADM["SW-ADM-DIST-01 (10.30.0.5) - Sede Adm"]
-
-    ACC1 -->|"Gi1/0/48 -> Te1/1/1"| CORE
-    CLIN -->|"Gi0/24 -> Te1/1/2"| CORE
-    ADM  -->|"Te0/1 -> Te1/1/3"| CORE
-```
-
-### 3. Busca Global de MAC Address
-Localize em segundos em qual switch, VLAN e porta um dispositivo está conectado:
-
-```text
-Busca: [ 0011.2233                  ] [Buscar]
-
-+-------------------+-------------+-----------------+------+----------+
-| Switch            | IP          | MAC             | VLAN | Porta    |
-+-------------------+-------------+-----------------+------+----------+
-| SW-HOSP-ACC-01    | 10.10.0.11  | 0011.2233.4455  | 10   | Gi1/0/14 |
-+-------------------+-------------+-----------------+------+----------+
-```
-
-### 4. Analisador de Syslogs (Tempo Real + Importação `.log`)
-Recebe logs via UDP/TCP na porta `5514` ou por upload de arquivos `.log`/`.txt`, classificando severidade e `mnemonic`:
-
-```text
-+------------+------------+------------------+-------------------------------------------+
-| Severidade | Origem     | Mnemonic         | Mensagem                                  |
-+------------+------------+------------------+-------------------------------------------+
-| NOTICE     | 10.10.0.11 | LINK-3-UPDOWN    | Interface Gi1/0/14, changed state to up   |
-| WARN       | 10.20.0.12 | SPANTREE-2-BLOCK | Port Gi0/24 blocked by STP                |
-| ERR        | 10.30.0.5  | PM-4-ERR_DISABLE | bpduguard error detected on Gi0/5         |
-+------------+------------+------------------+-------------------------------------------+
-```
