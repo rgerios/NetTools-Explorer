@@ -5,11 +5,13 @@ from netmiko import ConnectHandler
 from sqlalchemy.orm import Session
 
 from app.collectors.parsers import (
+    classify_neighbor_capabilities,
     normalize_port_name,
+    parse_cdp_neighbors_detail,
     parse_cisco_interfaces_status,
     parse_cisco_mac_table,
     parse_cisco_vlans,
-    parse_neighbors,
+    parse_lldp_neighbors_detail,
 )
 from app.crypto import decrypt_secret
 from app.models import MacEntry, Switch, SwitchPort, Vlan
@@ -45,23 +47,29 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
             int_out = conn.send_command("show interfaces status")
             vlan_out = conn.send_command("show vlan brief")
             mac_out = conn.send_command("show mac address-table")
-            cdp_out = conn.send_command("show cdp neighbors")
-            lldp_out = conn.send_command("show lldp neighbors")
+            cdp_out = conn.send_command("show cdp neighbors detail")
+            lldp_out = conn.send_command("show lldp neighbors detail")
 
         ports_data = parse_cisco_interfaces_status(int_out)
         vlans_data = parse_cisco_vlans(vlan_out)
         macs_data = parse_cisco_mac_table(mac_out)
 
-        neighbors = parse_neighbors(cdp_out)
-        neighbors.update(parse_neighbors(lldp_out))
+        neighbors_raw = parse_cdp_neighbors_detail(cdp_out) + parse_lldp_neighbors_detail(lldp_out)
+        neighbors_by_port = {normalize_port_name(n["local_port"]): n for n in neighbors_raw}
 
-        normalized_neighbors = {normalize_port_name(local_p): rem for local_p, rem in neighbors.items()}
         for p in ports_data:
-            rem = normalized_neighbors.get(normalize_port_name(p["name"]))
-            if rem:
+            neighbor = neighbors_by_port.get(normalize_port_name(p["name"]))
+            if not neighbor:
+                continue
+            kind = classify_neighbor_capabilities(neighbor.get("capabilities", []))
+            if kind == "switch":
                 p["is_uplink"] = True
-                p["uplink_remote_device"] = rem["remote_device"]
-                p["uplink_remote_port"] = rem["remote_port"]
+                p["uplink_remote_device"] = neighbor["remote_device"]
+                p["uplink_remote_port"] = neighbor["remote_port"]
+            elif kind in ("phone", "host"):
+                p["connected_device_type"] = kind
+                p["connected_device_name"] = neighbor.get("platform") or neighbor["remote_device"]
+                p["connected_device_ip"] = neighbor.get("remote_ip")
 
         # Replace existing snapshot for this switch
         db.query(SwitchPort).filter(SwitchPort.switch_id == switch.id).delete()

@@ -82,6 +82,9 @@ class SwitchPortOut(BaseModel):
     is_uplink: bool
     uplink_remote_device: Optional[str] = None
     uplink_remote_port: Optional[str] = None
+    connected_device_type: Optional[str] = None
+    connected_device_name: Optional[str] = None
+    connected_device_ip: Optional[str] = None
 
 
 class VlanOut(BaseModel):
@@ -186,3 +189,69 @@ class ConfigChangeFeedItemOut(BaseModel):
     snapshot_date: date
     lines_added: int
     lines_removed: int
+
+
+class ManualTopologyNodeCreate(BaseModel):
+    switch_id: Optional[int] = None
+    label: str
+    icon: str = "switch"
+    color: str = "#10b981"
+    x: float = 50.0
+    y: float = 50.0
+
+
+class ManualTopologyNodeUpdate(BaseModel):
+    label: Optional[str] = None
+    icon: Optional[str] = None
+    color: Optional[str] = None
+    x: Optional[float] = None
+    y: Optional[float] = None
+
+
+class ManualTopologyNodeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    switch_id: Optional[int] = None
+    label: str
+    icon: str
+    color: str
+    x: float
+    y: float
+
+
+class ManualTopologyEdgeCreate(BaseModel):
+    from_node_id: int
+    to_node_id: int
+    label: Optional[str] = None
+
+
+class ManualTopologyEdgeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    from_node_id: int
+    to_node_id: int
+    label: Optional[str] = None
+
+
+class ManualTopologyCreate(BaseModel):
+    name: str
+    site_id: Optional[int] = None
+
+
+class ManualTopologyUpdate(BaseModel):
+    name: Optional[str] = None
+    site_id: Optional[int] = None
+
+
+class ManualTopologyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    site_id: Optional[int] = None
+    background_image_url: Optional[str] = None
+    updated_at: datetime
+
+
+class ManualTopologyDetailOut(ManualTopologyOut):
+    nodes: list[ManualTopologyNodeOut] = []
+    edges: list[ManualTopologyEdgeOut] = []

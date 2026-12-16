@@ -1,8 +1,10 @@
 import asyncio
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.auth import hash_password
 from app.collectors.config_monitor import config_snapshot_loop
@@ -10,7 +12,7 @@ from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.models import Site, User
-from app.routers import auth, sites, switches, syslogs
+from app.routers import auth, manual_topology, sites, switches, syslogs
 from app.syslog.server import start_syslog_servers
 
 
@@ -62,10 +64,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+os.makedirs("uploads/topology", exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
 app.include_router(auth.router)
 app.include_router(sites.router)
 app.include_router(switches.router)
 app.include_router(syslogs.router)
+app.include_router(manual_topology.router)
 
 
 @app.get("/api/health")

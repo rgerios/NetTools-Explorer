@@ -10,7 +10,19 @@ from app.collectors.config_collector import _diff_counts, _hash_config, capture_
 from app.collectors.switch_collector import collect_switch_data
 from app.crypto import encrypt_secret
 from app.database import get_db
-from app.models import MacEntry, Site, Switch, SwitchConfigSnapshot, SwitchMetric, SwitchPort, User, Vlan
+from app.models import (
+    MacEntry,
+    ManualTopology,
+    ManualTopologyEdge,
+    ManualTopologyNode,
+    Site,
+    Switch,
+    SwitchConfigSnapshot,
+    SwitchMetric,
+    SwitchPort,
+    User,
+    Vlan,
+)
 from app.schemas import (
     ConfigChangeFeedItemOut,
     ConfigDiffOut,
@@ -97,6 +109,16 @@ def switches_topology(
 ):
     switches = db.query(Switch).all()
     sites = {s.id: {"name": s.name, "color": s.color} for s in db.query(Site).all()}
+
+    devices_by_switch: dict[int, list[dict]] = {}
+    for p in db.query(SwitchPort).filter(SwitchPort.connected_device_type.isnot(None)).all():
+        devices_by_switch.setdefault(p.switch_id, []).append({
+            "port_name": p.name,
+            "device_type": p.connected_device_type,
+            "device_name": p.connected_device_name,
+            "device_ip": p.connected_device_ip,
+        })
+
     nodes = [
         {
             "id": sw.id,
@@ -105,6 +127,7 @@ def switches_topology(
             "status": sw.status,
             "site_name": sites.get(sw.site_id, {}).get("name", "Geral"),
             "site_color": sites.get(sw.site_id, {}).get("color", "#10b981"),
+            "connected_devices": devices_by_switch.get(sw.id, []),
         }
         for sw in switches
     ]
@@ -335,6 +358,7 @@ def seed_demo_switches(
         ("SW-CLIN-ACC-02", "10.20.0.12", sites.get("Clínica X"), "dell_os10", "PowerSwitch N3224P", "online"),
         ("SW-ADM-DIST-01", "10.30.0.5", sites.get("Sede Adm"), "extreme_exos", "ExtremeXOS X440-G2", "online"),
     ]
+    created_switches: list[tuple[int, str]] = []
     for name, ip, site_id, vendor, model, st in demo_specs:
         sw = Switch(
             name=name,
@@ -350,9 +374,12 @@ def seed_demo_switches(
         )
         db.add(sw)
         db.flush()
+        created_switches.append((sw.id, sw.name))
         for i in range(1, 25):
             is_up = i <= 16 or i == 24
             is_uplink = i == 24
+            is_voice_port = is_up and not is_uplink and i % 2 != 0
+            is_data_port = is_up and not is_uplink and i % 2 == 0
             db.add(
                 SwitchPort(
                     switch_id=sw.id,
@@ -366,6 +393,13 @@ def seed_demo_switches(
                     is_uplink=is_uplink,
                     uplink_remote_device="SW-HOSP-CORE-01" if (is_uplink and name != "SW-HOSP-CORE-01") else None,
                     uplink_remote_port="Te1/1/1" if (is_uplink and name != "SW-HOSP-CORE-01") else None,
+                    connected_device_type="phone" if is_voice_port else ("host" if is_data_port else None),
+                    connected_device_name=(
+                        "Cisco IP Phone 8841" if is_voice_port else (f"PC-{name[-2:]}-{i:02d}" if is_data_port else None)
+                    ),
+                    connected_device_ip=(
+                        f"10.{sw.id}.{'50' if is_voice_port else '60'}.{i}" if (is_voice_port or is_data_port) else None
+                    ),
                 )
             )
         db.add(Vlan(switch_id=sw.id, vlan_id=10, name="CORP_DATA", status="active"))
@@ -438,6 +472,22 @@ def seed_demo_switches(
                 )
             )
             prev_text = text
+
+    # Seed one example Manual Topology diagram wired to the demo switches
+    diagram = ManualTopology(name="Topologia Geral (Demo)")
+    db.add(diagram)
+    db.flush()
+    positions = [(50.0, 15.0), (20.0, 60.0), (50.0, 60.0), (80.0, 60.0)]
+    node_ids = []
+    for idx, (sw_id, sw_name) in enumerate(created_switches):
+        x, y = positions[idx % len(positions)]
+        node = ManualTopologyNode(diagram_id=diagram.id, switch_id=sw_id, label=sw_name, icon="switch", x=x, y=y)
+        db.add(node)
+        db.flush()
+        node_ids.append(node.id)
+    for nid in node_ids[1:]:
+        db.add(ManualTopologyEdge(diagram_id=diagram.id, from_node_id=node_ids[0], to_node_id=nid))
+
     db.commit()
     return {"message": "Ambiente de demonstração criado com sucesso"}
 

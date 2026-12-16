@@ -91,6 +91,10 @@ class SwitchPort(Base):
     uplink_remote_device: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     uplink_remote_port: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
+    connected_device_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)  # phone | host
+    connected_device_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    connected_device_ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
     switch: Mapped["Switch"] = relationship(back_populates="ports")
 
 
@@ -154,3 +158,49 @@ class SwitchConfigSnapshot(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     switch: Mapped["Switch"] = relationship(back_populates="config_snapshots")
+
+
+class ManualTopology(Base):
+    __tablename__ = "manual_topologies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True, index=True)
+    background_image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    nodes: Mapped[list["ManualTopologyNode"]] = relationship(
+        back_populates="diagram", cascade="all, delete-orphan"
+    )
+    edges: Mapped[list["ManualTopologyEdge"]] = relationship(
+        back_populates="diagram", cascade="all, delete-orphan"
+    )
+
+
+class ManualTopologyNode(Base):
+    __tablename__ = "manual_topology_nodes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    diagram_id: Mapped[int] = mapped_column(ForeignKey("manual_topologies.id", ondelete="CASCADE"), index=True)
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), nullable=True)
+    label: Mapped[str] = mapped_column(String(160), nullable=False)
+    icon: Mapped[str] = mapped_column(String(32), default="switch")  # switch|phone|pc|server|router|ap|generic
+    color: Mapped[str] = mapped_column(String(32), default="#10b981")
+    x: Mapped[float] = mapped_column(default=50.0)  # percent, 0-100
+    y: Mapped[float] = mapped_column(default=50.0)  # percent, 0-100
+
+    diagram: Mapped["ManualTopology"] = relationship(back_populates="nodes")
+    switch: Mapped[Optional["Switch"]] = relationship()
+
+
+class ManualTopologyEdge(Base):
+    __tablename__ = "manual_topology_edges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    diagram_id: Mapped[int] = mapped_column(ForeignKey("manual_topologies.id", ondelete="CASCADE"), index=True)
+    from_node_id: Mapped[int] = mapped_column(ForeignKey("manual_topology_nodes.id", ondelete="CASCADE"))
+    to_node_id: Mapped[int] = mapped_column(ForeignKey("manual_topology_nodes.id", ondelete="CASCADE"))
+    label: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+
+    diagram: Mapped["ManualTopology"] = relationship(back_populates="edges")
