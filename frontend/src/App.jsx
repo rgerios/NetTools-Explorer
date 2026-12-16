@@ -12,12 +12,14 @@ import {
   Lock,
   LogOut,
   MapPin,
+  Moon,
   Network,
   Plus,
   RefreshCw,
   Search,
   Server,
   Shield,
+  Sun,
   Terminal,
   Trash2,
   TrendingUp,
@@ -36,33 +38,58 @@ const BTN = {
   primary:
     'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm shadow-emerald-600/20 transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none',
   secondary:
-    'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold border border-emerald-200 transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none',
+    'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-semibold border border-emerald-200 dark:border-emerald-500/30 transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none',
   ghost:
-    'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold border border-slate-200 transition disabled:opacity-50 disabled:pointer-events-none',
+    'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition disabled:opacity-50 disabled:pointer-events-none',
   danger:
-    'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold border border-rose-200 transition',
+    'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:hover:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold border border-rose-200 dark:border-rose-500/30 transition',
 };
 
-const CARD = 'bg-white border border-slate-200 rounded-2xl shadow-sm';
+const CARD = 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm';
 
 function PageHeader({ title, subtitle, children }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <h2 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h2>
-        {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight">{title}</h2>
+        {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
       </div>
       {children && <div className="flex items-center gap-2">{children}</div>}
     </div>
   );
 }
 
-function StatPill({ label, value, accent = 'text-slate-900' }) {
+function StatPill({ label, value, accent = 'text-slate-900 dark:text-slate-50' }) {
   return (
     <div className={`${CARD} p-4`}>
-      <div className="text-xs text-slate-500 font-medium">{label}</div>
+      <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">{label}</div>
       <div className={`text-2xl font-bold mt-1 ${accent}`}>{value}</div>
     </div>
+  );
+}
+
+function ThemeToggle({ theme, onToggle }) {
+  const isDark = theme === 'dark';
+  return (
+    <button
+      onClick={onToggle}
+      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition text-left"
+      title={isDark ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+    >
+      {isDark ? <Moon className="w-4 h-4 text-slate-300 shrink-0" /> : <Sun className="w-4 h-4 text-amber-500 shrink-0" />}
+      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1">
+        {isDark ? 'Tema Escuro' : 'Tema Claro'}
+      </span>
+      <span
+        className={`relative w-8 h-4.5 rounded-full transition-colors ${isDark ? 'bg-emerald-600' : 'bg-slate-300'}`}
+      >
+        <span
+          className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${
+            isDark ? 'translate-x-4' : 'translate-x-0.5'
+          }`}
+        />
+      </span>
+    </button>
   );
 }
 
@@ -111,6 +138,19 @@ export default function App() {
 
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [loginError, setLoginError] = useState('');
+
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem('nt_theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    localStorage.setItem('nt_theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   const [tab, setTab] = useState('status');
   const [sites, setSites] = useState([]);
@@ -517,26 +557,29 @@ export default function App() {
   const sevColor = (label) => {
     if (['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(label)) return 'bg-rose-100 text-rose-700 border-rose-200';
     if (label === 'WARN') return 'bg-amber-100 text-amber-800 border-amber-200';
-    return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    return 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:border-emerald-500/30';
   };
 
   if (!token) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-teal-50 to-slate-100 p-4 relative overflow-hidden">
-        <div className="absolute -top-24 -left-24 w-72 h-72 bg-emerald-200/40 rounded-full blur-3xl" />
-        <div className="absolute -bottom-24 -right-16 w-80 h-80 bg-teal-200/40 rounded-full blur-3xl" />
-        <div className="w-full max-w-md bg-white/90 backdrop-blur border border-emerald-100 rounded-3xl shadow-xl shadow-emerald-900/5 p-8 animate-view relative">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-teal-50 to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-4 relative overflow-hidden">
+        <div className="absolute -top-24 -left-24 w-72 h-72 bg-emerald-200/40 dark:bg-emerald-500/10 rounded-full blur-3xl" />
+        <div className="absolute -bottom-24 -right-16 w-80 h-80 bg-teal-200/40 dark:bg-teal-500/10 rounded-full blur-3xl" />
+        <div className="absolute top-4 right-4 z-10 w-44">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
+        <div className="w-full max-w-md bg-white/90 dark:bg-slate-800/90 backdrop-blur border border-emerald-100 dark:border-emerald-500/20 rounded-3xl shadow-xl shadow-emerald-900/5 p-8 animate-view relative">
           <div className="flex flex-col items-center text-center mb-6">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-3 shadow-lg shadow-emerald-600/30">
               <Network className="w-7 h-7" />
             </div>
-            <h1 className="text-2xl font-bold text-slate-900">NetTools Explorer</h1>
-            <p className="text-xs text-slate-500 mt-1">Documentação de Switches, Topologia & Syslog</p>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-50">NetTools Explorer</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Documentação de Switches, Topologia & Syslog</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Usuário</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Usuário</label>
               <div className="relative">
                 <UserIcon className="w-4 h-4 text-emerald-500 absolute left-3 top-3" />
                 <input
@@ -544,12 +587,12 @@ export default function App() {
                   value={loginForm.username}
                   onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
                   placeholder="admin ou analista"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 transition"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 transition"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Senha</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Senha</label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-emerald-500 absolute left-3 top-3" />
                 <input
@@ -558,7 +601,7 @@ export default function App() {
                   value={loginForm.password}
                   onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
                   placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 transition"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 transition"
                 />
               </div>
             </div>
@@ -577,14 +620,14 @@ export default function App() {
             </button>
           </form>
 
-          <div className="mt-6 pt-4 border-t border-slate-100 text-[11px] text-slate-500 space-y-1">
-            <div className="font-semibold text-slate-700">Perfis padrão para teste (apenas demo local):</div>
+          <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700/60 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+            <div className="font-semibold text-slate-700 dark:text-slate-200">Perfis padrão para teste (apenas demo local):</div>
             <div>
-              • <strong>Admin</strong> (total): <code className="bg-slate-100 px-1.5 py-0.5 rounded">admin / admin123</code>
+              • <strong>Admin</strong> (total): <code className="bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">admin / admin123</code>
             </div>
             <div>
               • <strong>Analista</strong> (leitura/MAC/syslog):{' '}
-              <code className="bg-slate-100 px-1.5 py-0.5 rounded">analista / analista123</code>
+              <code className="bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">analista / analista123</code>
             </div>
           </div>
         </div>
@@ -606,16 +649,16 @@ export default function App() {
   const upPorts = statusSummary.reduce((acc, s) => acc + s.up_ports, 0);
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
       {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-slate-200 flex flex-col justify-between p-4 shrink-0">
+      <aside className="w-64 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col justify-between p-4 shrink-0">
         <div>
           <div className="flex items-center gap-3 px-2 py-3 mb-6">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
               <Network className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-sm text-slate-900 leading-tight">NetTools Explorer</h1>
+              <h1 className="font-bold text-sm text-slate-900 dark:text-slate-50 leading-tight">NetTools Explorer</h1>
               <span className="text-[11px] text-emerald-600 font-medium">Gestão de Rede</span>
             </div>
           </div>
@@ -626,46 +669,46 @@ export default function App() {
                 key={id}
                 onClick={() => setTab(id)}
                 className={`w-full relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-                  tab === id ? 'bg-emerald-50 text-emerald-900' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                  tab === id ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/40 hover:text-slate-800 dark:hover:text-slate-100'
                 }`}
               >
                 {tab === id && <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-full bg-emerald-500" />}
-                <Icon className={`w-4 h-4 ${tab === id ? 'text-emerald-600' : 'text-slate-400'}`} />
+                <Icon className={`w-4 h-4 ${tab === id ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`} />
                 {label}
               </button>
             ))}
           </nav>
         </div>
 
-        <div className="pt-4 border-t border-slate-100 space-y-3">
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-700/60 space-y-3">
           <div className="relative">
             <button
               onClick={openChangesPanel}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition text-left"
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition text-left"
             >
               <span className="relative shrink-0">
-                <Bell className="w-4 h-4 text-slate-500" />
+                <Bell className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                 {unreadChangesCount > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
                     {unreadChangesCount > 9 ? '9+' : unreadChangesCount}
                   </span>
                 )}
               </span>
-              <span className="text-xs font-semibold text-slate-700 flex-1">Mudanças de Config</span>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1">Mudanças de Config</span>
             </button>
 
             {showChangesPanel && (
-              <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-xl z-50 animate-view">
-                <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800">Histórico de Alterações</span>
-                  <button onClick={() => setShowChangesPanel(false)} className="text-slate-400 hover:text-slate-600">
+              <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-50 animate-view">
+                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Histórico de Alterações</span>
+                  <button onClick={() => setShowChangesPanel(false)} className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
                 {recentChanges.length === 0 ? (
-                  <div className="p-4 text-xs text-slate-500 text-center">Nenhuma mudança de configuração registrada ainda.</div>
+                  <div className="p-4 text-xs text-slate-500 dark:text-slate-400 text-center">Nenhuma mudança de configuração registrada ainda.</div>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-700/60">
                     {recentChanges.map((c) => (
                       <button
                         key={c.snapshot_id}
@@ -674,8 +717,8 @@ export default function App() {
                       >
                         <FileDiff className="w-3.5 h-3.5 text-amber-500 mt-0.5 shrink-0" />
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-800 truncate">{c.switch_name}</div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">{c.switch_name}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {c.snapshot_date} • <span className="text-emerald-600 font-mono">+{c.lines_added}</span>{' '}
                             <span className="text-rose-500 font-mono">-{c.lines_removed}</span> linhas
                           </div>
@@ -688,10 +731,12 @@ export default function App() {
             )}
           </div>
 
-          <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center gap-2.5">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+
+          <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 flex items-center gap-2.5">
             <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 truncate">{user?.username}</div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-50 truncate">{user?.username}</div>
               <div className="text-[10px] uppercase tracking-wider text-emerald-600 font-bold">
                 {isAdmin ? 'Administrador' : 'Analista (Leitura)'}
               </div>
@@ -717,7 +762,7 @@ export default function App() {
               <button
                 onClick={() => setPollingActive(!pollingActive)}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
-                  pollingActive ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-white text-slate-500 border-slate-200'
+                  pollingActive ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full ${pollingActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
@@ -737,7 +782,7 @@ export default function App() {
 
             <div className={`${CARD} overflow-hidden`}>
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 uppercase tracking-wide text-[10px]">
+                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 uppercase tracking-wide text-[10px]">
                   <tr>
                     <th className="p-3.5 font-semibold">Switch</th>
                     <th className="p-3.5 font-semibold">Localidade</th>
@@ -748,20 +793,20 @@ export default function App() {
                     <th className="p-3.5 font-semibold">MACs</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
                   {statusSummary.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50 transition">
-                      <td className="p-3.5 font-semibold text-slate-900">{s.name}</td>
+                    <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition">
+                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-50">{s.name}</td>
                       <td className="p-3.5">
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 font-medium">
                           {s.site_name}
                         </span>
                       </td>
-                      <td className="p-3.5 font-mono text-slate-600">{s.ip_address}</td>
+                      <td className="p-3.5 font-mono text-slate-600 dark:text-slate-300">{s.ip_address}</td>
                       <td className="p-3.5">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium ${
-                            s.status === 'online' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                            s.status === 'online' ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
                           }`}
                         >
                           <StatusDot online={s.status === 'online'} />
@@ -775,7 +820,7 @@ export default function App() {
                   ))}
                   {statusSummary.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={7} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
                         Nenhum switch cadastrado ainda.
                       </td>
                     </tr>
@@ -798,7 +843,7 @@ export default function App() {
                   setInsightsSwitchId(e.target.value);
                   fetchInsights(e.target.value);
                 }}
-                className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700"
+                className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
                 <option value="">Todos os Switches</option>
                 {switches.map((sw) => (
@@ -832,7 +877,7 @@ export default function App() {
                   .join(' ');
                 return (
                   <div key={chart.key} className={`${CARD} p-4 space-y-2`}>
-                    <div className="text-sm font-bold text-slate-900">{chart.title}</div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50">{chart.title}</div>
                     {pts.length > 0 ? (
                       <svg viewBox="0 0 300 130" className="w-full h-36">
                         <polyline fill="none" stroke={chart.color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={poly} />
@@ -842,7 +887,7 @@ export default function App() {
                           return (
                             <g key={p.date}>
                               <circle cx={x} cy={y} r="4" fill={chart.color} />
-                              <text x={x} y="126" textAnchor="middle" className="fill-slate-500 text-[8px]">
+                              <text x={x} y="126" textAnchor="middle" className="fill-slate-500 dark:fill-slate-400 text-[8px]">
                                 {p.date.slice(5)}
                               </text>
                             </g>
@@ -850,7 +895,7 @@ export default function App() {
                         })}
                       </svg>
                     ) : (
-                      <div className="h-36 flex items-center justify-center text-xs text-slate-400">Sem dados nos últimos 7 dias</div>
+                      <div className="h-36 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">Sem dados nos últimos 7 dias</div>
                     )}
                   </div>
                 );
@@ -868,7 +913,7 @@ export default function App() {
                 <button
                   onClick={() => setSelectedSiteId('all')}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                    selectedSiteId === 'all' ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    selectedSiteId === 'all' ? 'bg-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   Todas Localidades
@@ -878,7 +923,7 @@ export default function App() {
                     key={site.id}
                     onClick={() => setSelectedSiteId(site.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-                      selectedSiteId === site.id ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      selectedSiteId === site.id ? 'bg-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
                     <Building2 className="w-3.5 h-3.5" />
@@ -906,22 +951,22 @@ export default function App() {
                     onClick={() => fetchSwitchDetail(sw.id)}
                     className={`p-4 rounded-2xl border cursor-pointer transition-all duration-150 ${
                       selectedSwitch?.id === sw.id
-                        ? 'bg-emerald-50 border-emerald-300 shadow-sm ring-1 ring-emerald-200'
-                        : 'bg-white border-slate-200 hover:border-emerald-200 hover:shadow-sm'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 shadow-sm ring-1 ring-emerald-200 dark:ring-emerald-500/20'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/30 hover:shadow-sm'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-sm text-slate-900">{sw.name}</span>
+                      <span className="font-bold text-sm text-slate-900 dark:text-slate-50">{sw.name}</span>
                       <span
                         className={`inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                          sw.status === 'online' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                          sw.status === 'online' ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         <StatusDot online={sw.status === 'online'} />
                         {sw.status}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-500 mt-1.5 flex items-center justify-between">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex items-center justify-between">
                       <span className="font-mono">{sw.ip_address} • {sw.protocol.toUpperCase()}</span>
                       {isAdmin && (
                         <div className="flex items-center gap-2">
@@ -931,7 +976,7 @@ export default function App() {
                               handleCollect(sw.id);
                             }}
                             disabled={collectingId === sw.id}
-                            className="text-emerald-600 hover:text-emerald-800 flex items-center gap-1 font-medium disabled:opacity-50"
+                            className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 flex items-center gap-1 font-medium disabled:opacity-50"
                           >
                             <RefreshCw className={`w-3.5 h-3.5 ${collectingId === sw.id ? 'animate-spin' : ''}`} />
                             Coletar
@@ -951,7 +996,7 @@ export default function App() {
                   </div>
                 ))}
                 {switches.length === 0 && (
-                  <div className="text-xs text-slate-500 text-center py-8 px-4 bg-white rounded-2xl border border-dashed border-slate-200 space-y-3">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 text-center py-8 px-4 bg-white dark:bg-slate-800 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 space-y-3">
                     <div>Nenhum switch nesta localidade.</div>
                     {isAdmin && (
                       <button onClick={handleSeedDemo} className={BTN.secondary + ' mx-auto'}>
@@ -965,10 +1010,10 @@ export default function App() {
               <div className="lg:col-span-2">
                 {selectedSwitch ? (
                   <div className={`${CARD} p-5 space-y-4 animate-view`}>
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-4">
                       <div>
-                        <h3 className="text-lg font-bold text-slate-900">{selectedSwitch.name}</h3>
-                        <p className="text-xs text-slate-500">
+                        <h3 className="text-lg font-bold text-slate-900 dark:text-slate-50">{selectedSwitch.name}</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           {selectedSwitch.ip_address} • {selectedSwitch.vendor} • {selectedSwitch.protocol.toUpperCase()}:{selectedSwitch.port}
                         </p>
                       </div>
@@ -978,7 +1023,7 @@ export default function App() {
                             key={t}
                             onClick={() => setSwitchDetailTab(t)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-                              switchDetailTab === t ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                              switchDetailTab === t ? 'bg-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                             }`}
                           >
                             {t === 'config' && <History className="w-3 h-3" />}
@@ -1025,7 +1070,7 @@ export default function App() {
                                     ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200'
                                     : p.status === 'up'
                                     ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
-                                    : 'bg-slate-800/80 border-slate-700 text-slate-500'
+                                    : 'bg-slate-800/80 border-slate-700 text-slate-500 dark:text-slate-400'
                                 }`}
                               >
                                 <span className={`w-1.5 h-1.5 rounded-full mb-0.5 ${p.is_uplink ? 'bg-cyan-300' : p.status === 'up' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
@@ -1037,7 +1082,7 @@ export default function App() {
 
                         <div className="overflow-x-auto">
                           <table className="w-full text-left text-xs">
-                            <thead className="text-slate-500 border-b border-slate-200 uppercase tracking-wide text-[10px]">
+                            <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 uppercase tracking-wide text-[10px]">
                               <tr>
                                 <th className="py-2 pr-3 font-semibold">Porta</th>
                                 <th className="py-2 pr-3 font-semibold">Descrição</th>
@@ -1046,13 +1091,13 @@ export default function App() {
                                 <th className="py-2 font-semibold">Uplink / Vizinho</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-50">
+                            <tbody className="divide-y divide-slate-50 dark:divide-slate-700/40">
                               {selectedSwitch.ports?.map((p) => (
-                                <tr key={p.id} className="hover:bg-slate-50">
-                                  <td className="py-2 pr-3 font-mono font-semibold text-slate-900">{p.name}</td>
-                                  <td className="py-2 pr-3 text-slate-600">{p.description || '-'}</td>
+                                <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                                  <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-50">{p.name}</td>
+                                  <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">{p.description || '-'}</td>
                                   <td className="py-2 pr-3">
-                                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${p.status === 'up' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${p.status === 'up' ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'}`}>
                                       {p.status}
                                     </span>
                                   </td>
@@ -1078,9 +1123,9 @@ export default function App() {
                     {switchDetailTab === 'vlans' && (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {selectedSwitch.vlans?.map((v) => (
-                          <div key={v.id} className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100">
+                          <div key={v.id} className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100 dark:border-emerald-500/20">
                             <div className="text-xs text-emerald-600 font-mono font-bold">VLAN {v.vlan_id}</div>
-                            <div className="text-sm font-semibold text-slate-900 mt-0.5">{v.name}</div>
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-50 mt-0.5">{v.name}</div>
                           </div>
                         ))}
                       </div>
@@ -1089,7 +1134,7 @@ export default function App() {
                     {switchDetailTab === 'macs' && (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                          <thead className="text-slate-500 border-b border-slate-200 uppercase tracking-wide text-[10px]">
+                          <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 uppercase tracking-wide text-[10px]">
                             <tr>
                               <th className="py-2 pr-3 font-semibold">MAC Address</th>
                               <th className="py-2 pr-3 font-semibold">VLAN</th>
@@ -1097,13 +1142,13 @@ export default function App() {
                               <th className="py-2 font-semibold">Tipo</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-50">
+                          <tbody className="divide-y divide-slate-50 dark:divide-slate-700/40">
                             {selectedSwitch.mac_entries?.map((m) => (
                               <tr key={m.id}>
                                 <td className="py-2 pr-3 font-mono font-medium">{m.mac_address}</td>
                                 <td className="py-2 pr-3">{m.vlan_id ?? '-'}</td>
                                 <td className="py-2 pr-3 font-mono">{m.port_name}</td>
-                                <td className="py-2 text-slate-600">{m.entry_type}</td>
+                                <td className="py-2 text-slate-600 dark:text-slate-300">{m.entry_type}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1114,7 +1159,7 @@ export default function App() {
                     {switchDetailTab === 'config' && (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
                             Uma cópia diária da configuração é capturada automaticamente. Selecione um dia para ver o que mudou.
                           </p>
                           {isAdmin && (
@@ -1126,9 +1171,9 @@ export default function App() {
                         </div>
 
                         {loadingConfigHistory ? (
-                          <div className="text-xs text-slate-400 text-center py-8">Carregando histórico...</div>
+                          <div className="text-xs text-slate-400 dark:text-slate-500 text-center py-8">Carregando histórico...</div>
                         ) : configHistory.length === 0 ? (
-                          <div className="text-xs text-slate-500 text-center py-8 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                          <div className="text-xs text-slate-500 dark:text-slate-400 text-center py-8 px-4 bg-slate-50 dark:bg-slate-700/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
                             Nenhuma versão de configuração capturada ainda para este switch.
                           </div>
                         ) : (
@@ -1140,13 +1185,13 @@ export default function App() {
                                   onClick={() => handleSelectConfigSnapshot(snap.id)}
                                   className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition ${
                                     selectedConfigSnapshotId === snap.id
-                                      ? 'bg-emerald-50 border-emerald-300 ring-1 ring-emerald-200'
-                                      : 'bg-white border-slate-200 hover:border-emerald-200'
+                                      ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 ring-1 ring-emerald-200 dark:ring-emerald-500/20'
+                                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/30'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="flex items-center gap-1.5 font-semibold text-slate-800">
-                                      <Clock className="w-3 h-3 text-slate-400" />
+                                    <span className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                                      <Clock className="w-3 h-3 text-slate-400 dark:text-slate-500" />
                                       {snap.snapshot_date}
                                     </span>
                                     {snap.changed_from_previous && (
@@ -1156,7 +1201,7 @@ export default function App() {
                                     )}
                                   </div>
                                   {snap.changed_from_previous && (
-                                    <div className="text-[10px] text-slate-500 mt-1 font-mono">
+                                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 font-mono">
                                       <span className="text-emerald-600">+{snap.lines_added}</span>{' '}
                                       <span className="text-rose-500">-{snap.lines_removed}</span> linhas
                                     </div>
@@ -1170,7 +1215,7 @@ export default function App() {
                                 <button
                                   onClick={() => setConfigViewMode('diff')}
                                   className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${
-                                    configViewMode === 'diff' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                                    configViewMode === 'diff' ? 'bg-slate-900 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                                   }`}
                                 >
                                   Diferenças (Diff)
@@ -1178,7 +1223,7 @@ export default function App() {
                                 <button
                                   onClick={handleViewFullConfig}
                                   className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${
-                                    configViewMode === 'full' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                                    configViewMode === 'full' ? 'bg-slate-900 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                                   }`}
                                 >
                                   Config. Completa do Dia
@@ -1201,7 +1246,7 @@ export default function App() {
                                             ? 'bg-emerald-900/40 text-emerald-300'
                                             : l.op === 'del'
                                             ? 'bg-rose-900/40 text-rose-300'
-                                            : 'text-slate-500'
+                                            : 'text-slate-500 dark:text-slate-400'
                                         }`}
                                       >
                                         <span className="select-none mr-2 opacity-60">
@@ -1211,7 +1256,7 @@ export default function App() {
                                       </div>
                                     ))}
                                     {configDiff.lines.length === 0 && (
-                                      <div className="px-3 py-3 text-slate-500">Sem diferenças de texto nesta captura.</div>
+                                      <div className="px-3 py-3 text-slate-500 dark:text-slate-400">Sem diferenças de texto nesta captura.</div>
                                     )}
                                   </div>
                                 </div>
@@ -1229,7 +1274,7 @@ export default function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="h-64 flex items-center justify-center text-sm text-slate-400 bg-white border border-dashed border-slate-200 rounded-2xl">
+                  <div className="h-64 flex items-center justify-center text-sm text-slate-400 dark:text-slate-500 bg-white dark:bg-slate-800 border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
                     Selecione um switch para visualizar portas, uplinks, VLANs, MACs e versionamento de config.
                   </div>
                 )}
@@ -1258,10 +1303,10 @@ export default function App() {
                           <line x1={x} y1={y} x2={coreX} y2={coreY} stroke="#34d399" strokeWidth="2.5" strokeDasharray="6 4" />
                         )}
                         <rect x={x - 75} y={y - 26} width="150" height="52" rx="14" fill="#ecfdf5" stroke="#10b981" strokeWidth="2" />
-                        <text x={x} y={y - 4} textAnchor="middle" className="fill-slate-900 text-[11px] font-bold">
+                        <text x={x} y={y - 4} textAnchor="middle" className="fill-slate-900 dark:fill-slate-50 text-[11px] font-bold">
                           {node.name}
                         </text>
-                        <text x={x} y={y + 13} textAnchor="middle" className="fill-emerald-700 text-[10px] font-mono">
+                        <text x={x} y={y + 13} textAnchor="middle" className="fill-emerald-700 dark:fill-emerald-400 text-[10px] font-mono">
                           {node.ip_address} • {node.site_name}
                         </text>
                       </g>
@@ -1277,27 +1322,27 @@ export default function App() {
                   <div key={node.id} className={`${CARD} p-4 space-y-3`}>
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="font-bold text-sm text-slate-900">{node.name}</div>
-                        <div className="text-xs font-mono text-slate-500">{node.ip_address}</div>
+                        <div className="font-bold text-sm text-slate-900 dark:text-slate-50">{node.name}</div>
+                        <div className="text-xs font-mono text-slate-500 dark:text-slate-400">{node.ip_address}</div>
                       </div>
-                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 font-semibold">
                         {node.site_name}
                       </span>
                     </div>
-                    <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                      <div className="text-[11px] font-semibold uppercase text-slate-400">Conexões / Uplinks</div>
+                    <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-700/60">
+                      <div className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">Conexões / Uplinks</div>
                       {nodeEdges.length > 0 ? (
                         nodeEdges.map((edge, idx) => (
-                          <div key={idx} className="text-xs bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 flex items-center justify-between">
-                            <span className="font-mono font-semibold text-slate-800">{edge.local_port}</span>
+                          <div key={idx} className="text-xs bg-slate-50 dark:bg-slate-700/40 border border-slate-100 dark:border-slate-700/60 rounded-xl px-3 py-2 flex items-center justify-between">
+                            <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{edge.local_port}</span>
                             <span className="text-emerald-500">→</span>
-                            <span className="font-medium text-slate-900 truncate max-w-[140px]">
+                            <span className="font-medium text-slate-900 dark:text-slate-50 truncate max-w-[140px]">
                               {edge.target_device} ({edge.remote_port})
                             </span>
                           </div>
                         ))
                       ) : (
-                        <div className="text-xs text-slate-400 italic">Nenhum uplink mapeado</div>
+                        <div className="text-xs text-slate-400 dark:text-slate-500 italic">Nenhum uplink mapeado</div>
                       )}
                     </div>
                   </div>
@@ -1315,7 +1360,7 @@ export default function App() {
                 value={macQuery}
                 onChange={(e) => setMacQuery(e.target.value)}
                 placeholder="Digite parte do MAC address (ex: 0011.2233 ou aa:bb)..."
-                className="flex-1 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                className="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
               />
               <button type="submit" className={BTN.primary + ' px-5 py-2.5'}>
                 Buscar
@@ -1323,7 +1368,7 @@ export default function App() {
             </form>
             <div className={`${CARD} overflow-hidden`}>
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wide text-[10px]">
+                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
                   <tr>
                     <th className="p-3.5 font-semibold">Switch</th>
                     <th className="p-3.5 font-semibold">IP</th>
@@ -1332,19 +1377,19 @@ export default function App() {
                     <th className="p-3.5 font-semibold">Porta</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
                   {macResults.map((r, i) => (
-                    <tr key={i} className="hover:bg-slate-50">
+                    <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
                       <td className="p-3.5 font-semibold">{r.switch_name}</td>
-                      <td className="p-3.5 text-slate-600 font-mono">{r.switch_ip}</td>
-                      <td className="p-3.5 font-mono text-slate-900 font-semibold">{r.mac_address}</td>
+                      <td className="p-3.5 text-slate-600 dark:text-slate-300 font-mono">{r.switch_ip}</td>
+                      <td className="p-3.5 font-mono text-slate-900 dark:text-slate-50 font-semibold">{r.mac_address}</td>
                       <td className="p-3.5">{r.vlan_id ?? '-'}</td>
                       <td className="p-3.5 font-mono">{r.port_name}</td>
                     </tr>
                   ))}
                   {macResults.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={5} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
                         Nenhum resultado. Faça uma busca acima.
                       </td>
                     </tr>
@@ -1363,7 +1408,7 @@ export default function App() {
                   value={syslogSearch}
                   onChange={(e) => setSyslogSearch(e.target.value)}
                   placeholder="Filtrar mensagens..."
-                  className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
                 />
                 <button onClick={fetchSyslogs} className={BTN.secondary}>
                   Atualizar
@@ -1389,7 +1434,7 @@ export default function App() {
 
             <div className={`${CARD} overflow-hidden`}>
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wide text-[10px]">
+                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
                   <tr>
                     <th className="p-3.5 font-semibold">Severidade</th>
                     <th className="p-3.5 font-semibold">Origem</th>
@@ -1397,22 +1442,22 @@ export default function App() {
                     <th className="p-3.5 font-semibold">Mensagem</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
                   {syslogs.map((l) => (
-                    <tr key={l.id} className="hover:bg-slate-50">
+                    <tr key={l.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
                       <td className="p-3.5">
                         <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${sevColor(l.severity_label)}`}>
                           {l.severity_label}
                         </span>
                       </td>
-                      <td className="p-3.5 font-mono text-slate-600">{l.source_ip}</td>
+                      <td className="p-3.5 font-mono text-slate-600 dark:text-slate-300">{l.source_ip}</td>
                       <td className="p-3.5 font-mono text-emerald-700 font-semibold">{l.mnemonic || '-'}</td>
-                      <td className="p-3.5 text-slate-800">{l.message}</td>
+                      <td className="p-3.5 text-slate-800 dark:text-slate-100">{l.message}</td>
                     </tr>
                   ))}
                   {syslogs.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={4} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
                         Nenhum evento de syslog ainda.
                       </td>
                     </tr>
@@ -1427,10 +1472,10 @@ export default function App() {
       {/* Modal: Add Site */}
       {showAddSite && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleAddSite} className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-sm space-y-3 shadow-xl animate-view">
-            <h3 className="text-base font-bold text-slate-900">Nova Localidade / Finalidade</h3>
-            <input required placeholder="Nome (ex: Hospital, Clínica X)" value={siteForm.name} onChange={(e) => setSiteForm({ ...siteForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
-            <input placeholder="Descrição (opcional)" value={siteForm.description} onChange={(e) => setSiteForm({ ...siteForm, description: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+          <form onSubmit={handleAddSite} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-sm space-y-3 shadow-xl animate-view">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">Nova Localidade / Finalidade</h3>
+            <input required placeholder="Nome (ex: Hospital, Clínica X)" value={siteForm.name} onChange={(e) => setSiteForm({ ...siteForm, name: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <input placeholder="Descrição (opcional)" value={siteForm.description} onChange={(e) => setSiteForm({ ...siteForm, description: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowAddSite(false)} className={BTN.ghost}>
                 Cancelar
@@ -1446,15 +1491,15 @@ export default function App() {
       {/* Modal: Add Switch */}
       {showAddSwitch && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleAddSwitch} className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md space-y-3 shadow-xl animate-view max-h-[90vh] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900">Adicionar Switch</h3>
-            <input required placeholder="Nome (ex: SW-HOSP-01)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
-            <input required placeholder="IP (ex: 10.0.0.1)" value={form.ip_address} onChange={(e) => setForm({ ...form, ip_address: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+          <form onSubmit={handleAddSwitch} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-md space-y-3 shadow-xl animate-view max-h-[90vh] overflow-y-auto">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">Adicionar Switch</h3>
+            <input required placeholder="Nome (ex: SW-HOSP-01)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <input required placeholder="IP (ex: 10.0.0.1)" value={form.ip_address} onChange={(e) => setForm({ ...form, ip_address: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
             <div className="grid grid-cols-2 gap-2">
-              <input placeholder="Modelo (ex: Catalyst 9300)" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
-              <input placeholder="URL da Imagem (opcional)" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+              <input placeholder="Modelo (ex: Catalyst 9300)" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+              <input placeholder="URL da Imagem (opcional)" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
             </div>
-            <select value={form.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+            <select value={form.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm">
               <option value="">Selecione a Localidade...</option>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1463,7 +1508,7 @@ export default function App() {
               ))}
             </select>
             <div className="grid grid-cols-2 gap-2">
-              <select value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+              <select value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm">
                 <option value="cisco_ios">Cisco IOS / IOS-XE</option>
                 <option value="cisco_nxos">Cisco NX-OS</option>
                 <option value="dell_os10">Dell OS10</option>
@@ -1473,16 +1518,16 @@ export default function App() {
               <select
                 value={form.protocol}
                 onChange={(e) => setForm({ ...form, protocol: e.target.value, port: e.target.value === 'telnet' ? 23 : 22 })}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
               >
                 <option value="ssh">SSH (22)</option>
                 <option value="telnet">Telnet (23)</option>
               </select>
             </div>
-            <input required placeholder="Usuário" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
-            <input required type="password" placeholder="Senha" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
-            <input type="password" placeholder="Enable Secret (opcional)" value={form.enable_secret} onChange={(e) => setForm({ ...form, enable_secret: e.target.value })} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
-            <p className="text-[11px] text-slate-400">As credenciais são armazenadas criptografadas e usadas apenas para coleta via SSH/Telnet.</p>
+            <input required placeholder="Usuário" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <input required type="password" placeholder="Senha" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <input type="password" placeholder="Enable Secret (opcional)" value={form.enable_secret} onChange={(e) => setForm({ ...form, enable_secret: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">As credenciais são armazenadas criptografadas e usadas apenas para coleta via SSH/Telnet.</p>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowAddSwitch(false)} className={BTN.ghost}>
                 Cancelar
