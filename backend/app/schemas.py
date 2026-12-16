@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -149,3 +149,40 @@ class SyslogStatsOut(BaseModel):
     by_severity: dict[str, int]
     top_mnemonics: list[dict[str, object]]
     top_sources: list[dict[str, object]]
+
+
+class ConfigSnapshotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    switch_id: int
+    snapshot_date: date
+    config_hash: str
+    changed_from_previous: bool
+    lines_added: int
+    lines_removed: int
+    created_at: datetime
+
+
+class ConfigSnapshotDetailOut(ConfigSnapshotOut):
+    raw_config: str
+
+
+class ConfigDiffLineOut(BaseModel):
+    op: str
+    text: str
+
+
+class ConfigDiffOut(BaseModel):
+    switch_id: int
+    from_date: Optional[date] = None
+    to_date: date
+    lines: list[ConfigDiffLineOut]
+
+
+class ConfigChangeFeedItemOut(BaseModel):
+    snapshot_id: int
+    switch_id: int
+    switch_name: str
+    snapshot_date: date
+    lines_added: int
+    lines_removed: int

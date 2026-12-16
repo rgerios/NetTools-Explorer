@@ -1,0 +1,97 @@
+import hashlib
+from datetime import date
+from typing import Optional
+
+from netmiko import ConnectHandler
+from sqlalchemy.orm import Session
+
+from app.collectors.switch_collector import _resolve_netmiko_device_type
+from app.crypto import decrypt_secret
+from app.models import Switch, SwitchConfigSnapshot
+
+
+def _hash_config(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _diff_counts(old_text: Optional[str], new_text: str) -> tuple[int, int]:
+    """Quick added/removed line counts (order-insensitive) for summaries and feeds."""
+    if old_text is None:
+        return 0, 0
+    old_lines = set(old_text.splitlines())
+    new_lines = set(new_text.splitlines())
+    added = len(new_lines - old_lines)
+    removed = len(old_lines - new_lines)
+    return added, removed
+
+
+def fetch_running_config(switch: Switch) -> str:
+    """Connect to the switch and retrieve its running configuration."""
+    device_type = _resolve_netmiko_device_type(switch.vendor, switch.protocol)
+    conn_params = {
+        "device_type": device_type,
+        "host": switch.ip_address,
+        "username": switch.username,
+        "password": decrypt_secret(switch.password),
+        "port": switch.port,
+        "timeout": 20,
+    }
+    if switch.enable_secret:
+        conn_params["secret"] = decrypt_secret(switch.enable_secret)
+
+    with ConnectHandler(**conn_params) as conn:
+        if switch.enable_secret:
+            conn.enable()
+        return conn.send_command("show running-config")
+
+
+def capture_switch_config(
+    switch: Switch, db: Session, snapshot_date: Optional[date] = None
+) -> SwitchConfigSnapshot:
+    """Capture the switch's current config and store (or update) today's
+    daily snapshot, flagging whether it changed from the most recent prior day."""
+    snapshot_date = snapshot_date or date.today()
+    raw = fetch_running_config(switch)
+    config_hash = _hash_config(raw)
+
+    previous = (
+        db.query(SwitchConfigSnapshot)
+        .filter(
+            SwitchConfigSnapshot.switch_id == switch.id,
+            SwitchConfigSnapshot.snapshot_date < snapshot_date,
+        )
+        .order_by(SwitchConfigSnapshot.snapshot_date.desc())
+        .first()
+    )
+    lines_added, lines_removed = _diff_counts(previous.raw_config if previous else None, raw)
+    changed = previous is not None and previous.config_hash != config_hash
+
+    snapshot = (
+        db.query(SwitchConfigSnapshot)
+        .filter(
+            SwitchConfigSnapshot.switch_id == switch.id,
+            SwitchConfigSnapshot.snapshot_date == snapshot_date,
+        )
+        .first()
+    )
+    if snapshot:
+        snapshot.raw_config = raw
+        snapshot.config_hash = config_hash
+        snapshot.changed_from_previous = changed
+        snapshot.lines_added = lines_added
+        snapshot.lines_removed = lines_removed
+    else:
+        snapshot = SwitchConfigSnapshot(
+            switch_id=switch.id,
+            snapshot_date=snapshot_date,
+            raw_config=raw,
+            config_hash=config_hash,
+            changed_from_previous=changed,
+            lines_added=lines_added,
+            lines_removed=lines_removed,
+        )
+        db.add(snapshot)
+
+    db.commit()
+    db.refresh(snapshot)
+    return snapshot

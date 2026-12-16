@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -56,6 +56,7 @@ class Switch(Base):
     mac_entries: Mapped[list["MacEntry"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     syslogs: Mapped[list["SyslogMessage"]] = relationship(back_populates="switch")
     metrics: Mapped[list["SwitchMetric"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
+    config_snapshots: Mapped[list["SwitchConfigSnapshot"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     site: Mapped[Optional["Site"]] = relationship(back_populates="switches")
 
 
@@ -136,3 +137,20 @@ class SyslogMessage(Base):
     source_type: Mapped[str] = mapped_column(String(16), default="udp")  # udp | tcp | file
 
     switch: Mapped[Optional["Switch"]] = relationship(back_populates="syslogs")
+
+
+class SwitchConfigSnapshot(Base):
+    __tablename__ = "switch_config_snapshots"
+    __table_args__ = (UniqueConstraint("switch_id", "snapshot_date", name="uq_switch_config_snapshot_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    snapshot_date: Mapped[date] = mapped_column(Date, index=True)
+    raw_config: Mapped[str] = mapped_column(Text, nullable=False)
+    config_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    changed_from_previous: Mapped[bool] = mapped_column(Boolean, default=False)
+    lines_added: Mapped[int] = mapped_column(Integer, default=0)
+    lines_removed: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    switch: Mapped["Switch"] = relationship(back_populates="config_snapshots")

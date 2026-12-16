@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth import hash_password
+from app.collectors.config_monitor import config_snapshot_loop
 from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import Base, SessionLocal, engine
@@ -39,8 +40,10 @@ async def lifespan(app: FastAPI):
             settings.syslog_udp_port, settings.syslog_tcp_port
         )
     ping_task = asyncio.create_task(ping_monitor_loop(interval_seconds=60))
+    config_task = asyncio.create_task(config_snapshot_loop(interval_seconds=86400))
     yield
     ping_task.cancel()
+    config_task.cancel()
     if udp_transport:
         udp_transport.close()
     if tcp_server:

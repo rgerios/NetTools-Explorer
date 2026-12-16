@@ -1,3 +1,4 @@
+import difflib
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -5,11 +6,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_admin
+from app.collectors.config_collector import _diff_counts, _hash_config, capture_switch_config
 from app.collectors.switch_collector import collect_switch_data
 from app.crypto import encrypt_secret
 from app.database import get_db
-from app.models import MacEntry, Site, Switch, SwitchMetric, SwitchPort, User, Vlan
-from app.schemas import SwitchCreate, SwitchDetailOut, SwitchOut, SwitchUpdate
+from app.models import MacEntry, Site, Switch, SwitchConfigSnapshot, SwitchMetric, SwitchPort, User, Vlan
+from app.schemas import (
+    ConfigChangeFeedItemOut,
+    ConfigDiffOut,
+    ConfigSnapshotDetailOut,
+    ConfigSnapshotOut,
+    SwitchCreate,
+    SwitchDetailOut,
+    SwitchOut,
+    SwitchUpdate,
+)
 
 router = APIRouter(prefix="/api/switches", tags=["switches"])
 
@@ -191,6 +202,124 @@ def network_insights(
     }
 
 
+@router.get("/config-changes/recent", response_model=list[ConfigChangeFeedItemOut])
+def recent_config_changes(
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    rows = (
+        db.query(SwitchConfigSnapshot, Switch.name)
+        .join(Switch, SwitchConfigSnapshot.switch_id == Switch.id)
+        .filter(SwitchConfigSnapshot.changed_from_previous.is_(True))
+        .order_by(SwitchConfigSnapshot.snapshot_date.desc(), SwitchConfigSnapshot.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "snapshot_id": snap.id,
+            "switch_id": snap.switch_id,
+            "switch_name": name,
+            "snapshot_date": snap.snapshot_date,
+            "lines_added": snap.lines_added,
+            "lines_removed": snap.lines_removed,
+        }
+        for snap, name in rows
+    ]
+
+
+@router.get("/{switch_id}/config/history", response_model=list[ConfigSnapshotOut])
+def switch_config_history(
+    switch_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    sw = db.query(Switch).filter(Switch.id == switch_id).first()
+    if not sw:
+        raise HTTPException(status_code=404, detail="Switch não encontrado")
+    return (
+        db.query(SwitchConfigSnapshot)
+        .filter(SwitchConfigSnapshot.switch_id == switch_id)
+        .order_by(SwitchConfigSnapshot.snapshot_date.desc())
+        .all()
+    )
+
+
+@router.get("/{switch_id}/config/snapshots/{snapshot_id}", response_model=ConfigSnapshotDetailOut)
+def switch_config_snapshot_detail(
+    switch_id: int,
+    snapshot_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    snap = (
+        db.query(SwitchConfigSnapshot)
+        .filter(SwitchConfigSnapshot.id == snapshot_id, SwitchConfigSnapshot.switch_id == switch_id)
+        .first()
+    )
+    if not snap:
+        raise HTTPException(status_code=404, detail="Snapshot de configuração não encontrado")
+    return snap
+
+
+@router.get("/{switch_id}/config/diff/{snapshot_id}", response_model=ConfigDiffOut)
+def switch_config_diff(
+    switch_id: int,
+    snapshot_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    snap = (
+        db.query(SwitchConfigSnapshot)
+        .filter(SwitchConfigSnapshot.id == snapshot_id, SwitchConfigSnapshot.switch_id == switch_id)
+        .first()
+    )
+    if not snap:
+        raise HTTPException(status_code=404, detail="Snapshot de configuração não encontrado")
+
+    previous = (
+        db.query(SwitchConfigSnapshot)
+        .filter(
+            SwitchConfigSnapshot.switch_id == switch_id,
+            SwitchConfigSnapshot.snapshot_date < snap.snapshot_date,
+        )
+        .order_by(SwitchConfigSnapshot.snapshot_date.desc())
+        .first()
+    )
+    old_lines = previous.raw_config.splitlines() if previous else []
+    new_lines = snap.raw_config.splitlines()
+
+    diff_lines = []
+    for line in difflib.ndiff(old_lines, new_lines):
+        if line.startswith("?"):
+            continue
+        op = {"+": "add", "-": "del", " ": "context"}.get(line[0], "context")
+        diff_lines.append({"op": op, "text": line[2:]})
+
+    return {
+        "switch_id": switch_id,
+        "from_date": previous.snapshot_date if previous else None,
+        "to_date": snap.snapshot_date,
+        "lines": diff_lines,
+    }
+
+
+@router.post("/{switch_id}/config/capture", response_model=ConfigSnapshotOut)
+def trigger_config_capture(
+    switch_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    sw = db.query(Switch).filter(Switch.id == switch_id).first()
+    if not sw:
+        raise HTTPException(status_code=404, detail="Switch não encontrado")
+    try:
+        return capture_switch_config(sw, db)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao coletar configuração: {exc}")
+
+
 @router.post("/demo/seed")
 def seed_demo_switches(
     db: Session = Depends(get_db),
@@ -259,6 +388,56 @@ def seed_demo_switches(
                     recorded_at=ts,
                 )
             )
+
+        # Seed 7 days of daily config-version history, with one simulated change
+        base_config = (
+            f"! Running configuration for {name}\n"
+            f"hostname {name}\n"
+            "!\n"
+            "vlan 10\n"
+            " name CORP_DATA\n"
+            "vlan 20\n"
+            " name VOIP_MED\n"
+            "!\n"
+            "interface Gi1/0/1\n"
+            " description Uplink Core\n"
+            " switchport mode trunk\n"
+            "!\n"
+            "interface Gi1/0/2\n"
+            " description Estacao 01\n"
+            " switchport access vlan 10\n"
+            "!\n"
+            "ntp server 10.0.0.1\n"
+            "!\n"
+            "end"
+        )
+        changed_config = (
+            base_config.replace(
+                "interface Gi1/0/2\n description Estacao 01\n switchport access vlan 10",
+                "interface Gi1/0/2\n description Estacao 01 - Setor Financeiro\n switchport access vlan 30",
+            ).replace(
+                "vlan 20\n name VOIP_MED\n!",
+                "vlan 20\n name VOIP_MED\nvlan 30\n name FINANCEIRO\n!",
+            )
+        )
+        prev_text = None
+        for d in range(6, -1, -1):
+            snap_date = (now - timedelta(days=d)).date()
+            text = changed_config if d <= 1 else base_config
+            lines_added, lines_removed = _diff_counts(prev_text, text)
+            changed = prev_text is not None and prev_text != text
+            db.add(
+                SwitchConfigSnapshot(
+                    switch_id=sw.id,
+                    snapshot_date=snap_date,
+                    raw_config=text,
+                    config_hash=_hash_config(text),
+                    changed_from_previous=changed,
+                    lines_added=lines_added,
+                    lines_removed=lines_removed,
+                )
+            )
+            prev_text = text
     db.commit()
     return {"message": "Ambiente de demonstração criado com sucesso"}
 
