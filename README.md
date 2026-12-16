@@ -76,3 +76,5 @@ Acesse:
 | :--- | :--- | :--- | :--- |
 | **Administrador** | `admin` | `admin123` | Acesso total: cadastrar/excluir switches e localidades, carregar demo, disparar coletas SSH/Telnet, importar `.log` |
 | **Analista** | `analista` | `analista123` | Somente leitura: visualizar Status, Topologia, Portas/VLANs, buscar MACs e analisar Syslogs |
+
+> ⚠️ **Apenas para demonstração local.** Essas credenciais são semeadas automaticamente na primeira inicialização. Antes de qualquer uso em produção, troque as senhas, defina `JWT_SECRET_KEY` e `SWITCH_CREDENTIALS_KEY` com valores aleatórios fortes em `.env` (veja `.env.example`), e nunca reutilize os valores padrão do repositório.

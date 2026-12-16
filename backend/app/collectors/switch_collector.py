@@ -5,11 +5,13 @@ from netmiko import ConnectHandler
 from sqlalchemy.orm import Session
 
 from app.collectors.parsers import (
+    normalize_port_name,
     parse_cisco_interfaces_status,
     parse_cisco_mac_table,
     parse_cisco_vlans,
     parse_neighbors,
 )
+from app.crypto import decrypt_secret
 from app.models import MacEntry, Switch, SwitchPort, Vlan
 
 
@@ -28,12 +30,12 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
         "device_type": device_type,
         "host": switch.ip_address,
         "username": switch.username,
-        "password": switch.password,
+        "password": decrypt_secret(switch.password),
         "port": switch.port,
         "timeout": 15,
     }
     if switch.enable_secret:
-        conn_params["secret"] = switch.enable_secret
+        conn_params["secret"] = decrypt_secret(switch.enable_secret)
 
     try:
         with ConnectHandler(**conn_params) as conn:
@@ -53,12 +55,13 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
         neighbors = parse_neighbors(cdp_out)
         neighbors.update(parse_neighbors(lldp_out))
 
+        normalized_neighbors = {normalize_port_name(local_p): rem for local_p, rem in neighbors.items()}
         for p in ports_data:
-            for local_p, rem in neighbors.items():
-                if p["name"].lower().startswith(local_p.lower()[:4]) and local_p[-3:] in p["name"]:
-                    p["is_uplink"] = True
-                    p["uplink_remote_device"] = rem["remote_device"]
-                    p["uplink_remote_port"] = rem["remote_port"]
+            rem = normalized_neighbors.get(normalize_port_name(p["name"]))
+            if rem:
+                p["is_uplink"] = True
+                p["uplink_remote_device"] = rem["remote_device"]
+                p["uplink_remote_port"] = rem["remote_port"]
 
         # Replace existing snapshot for this switch
         db.query(SwitchPort).filter(SwitchPort.switch_id == switch.id).delete()

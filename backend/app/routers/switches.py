@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_admin
 from app.collectors.switch_collector import collect_switch_data
+from app.crypto import encrypt_secret
 from app.database import get_db
 from app.models import MacEntry, Site, Switch, SwitchMetric, SwitchPort, User, Vlan
 from app.schemas import SwitchCreate, SwitchDetailOut, SwitchOut, SwitchUpdate
@@ -34,7 +35,11 @@ def create_switch(
     existing = db.query(Switch).filter(Switch.ip_address == payload.ip_address).first()
     if existing:
         raise HTTPException(status_code=400, detail="Switch com este IP já existe")
-    sw = Switch(**payload.model_dump())
+    data = payload.model_dump()
+    data["password"] = encrypt_secret(data["password"])
+    if data.get("enable_secret"):
+        data["enable_secret"] = encrypt_secret(data["enable_secret"])
+    sw = Switch(**data)
     db.add(sw)
     db.commit()
     db.refresh(sw)
@@ -211,7 +216,7 @@ def seed_demo_switches(
             protocol="ssh",
             port=22,
             username="admin",
-            password="demo",
+            password=encrypt_secret("demo"),
             status=st,
         )
         db.add(sw)
@@ -280,7 +285,12 @@ def update_switch(
     sw = db.query(Switch).filter(Switch.id == switch_id).first()
     if not sw:
         raise HTTPException(status_code=404, detail="Switch não encontrado")
-    for k, v in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    if updates.get("password"):
+        updates["password"] = encrypt_secret(updates["password"])
+    if updates.get("enable_secret"):
+        updates["enable_secret"] = encrypt_secret(updates["enable_secret"])
+    for k, v in updates.items():
         setattr(sw, k, v)
     db.commit()
     db.refresh(sw)

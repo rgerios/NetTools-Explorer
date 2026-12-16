@@ -7,21 +7,24 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models import User
 
-SECRET_KEY = "nettools-explorer-local-secret-key-change-in-prod"
+SECRET_KEY = settings.jwt_secret_key
 security = HTTPBearer(auto_error=False)
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    return pwd_context.hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return hmac.compare_digest(hash_password(password), password_hash)
+    return pwd_context.verify(password, password_hash)
 
 
 def create_token(username: str, role: str, expires_in: int = 86400) -> str:
@@ -65,3 +68,26 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     if user.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Acesso restrito a administradores")
     return user
+
+
+_login_attempts: dict[str, list[float]] = {}
+
+
+def check_login_rate_limit(key: str) -> None:
+    now = time.time()
+    window_start = now - settings.login_lockout_seconds
+    attempts = [t for t in _login_attempts.get(key, []) if t > window_start]
+    _login_attempts[key] = attempts
+    if len(attempts) >= settings.login_max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Muitas tentativas de login. Tente novamente mais tarde.",
+        )
+
+
+def register_failed_login(key: str) -> None:
+    _login_attempts.setdefault(key, []).append(time.time())
+
+
+def clear_login_attempts(key: str) -> None:
+    _login_attempts.pop(key, None)

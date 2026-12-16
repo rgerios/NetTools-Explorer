@@ -2,9 +2,33 @@ import re
 from typing import Any
 
 
+_INTERFACE_PREFIX_ALIASES = {
+    "gi": "gigabitethernet",
+    "gig": "gigabitethernet",
+    "ge": "gigabitethernet",
+    "fa": "fastethernet",
+    "fas": "fastethernet",
+    "te": "tengigabitethernet",
+    "ten": "tengigabitethernet",
+    "tw": "twentyfivegige",
+    "twe": "twentyfivegige",
+    "fo": "fortygige",
+    "hu": "hundredgige",
+    "eth": "ethernet",
+    "et": "ethernet",
+}
+
+
 def normalize_port_name(name: str) -> str:
-    """Normalize interface short names for matching across tables."""
-    return name.strip()
+    """Normalize interface names to a canonical form so short and long
+    forms (e.g. "Gi1/0/1" and "GigabitEthernet1/0/1") compare equal."""
+    name = name.strip().lower()
+    match = re.match(r"^([a-z]+)\s*(\d.*)$", name)
+    if not match:
+        return name
+    prefix, rest = match.groups()
+    canonical_prefix = _INTERFACE_PREFIX_ALIASES.get(prefix, prefix)
+    return f"{canonical_prefix}{rest}"
 
 
 def parse_cisco_interfaces_status(output: str) -> list[dict[str, Any]]:

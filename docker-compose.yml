@@ -30,6 +30,8 @@ services:
       DATABASE_URL: postgresql+psycopg2://nettools:nettools_secret@postgres:5432/nettools_explorer
       ENABLE_EMBEDDED_SYSLOG: "false"
       CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-nettools-explorer-local-secret-key-change-in-prod}
+      SWITCH_CREDENTIALS_KEY: ${SWITCH_CREDENTIALS_KEY:-nettools-explorer-local-fernet-key-change-in-prod}
     ports:
       - "8000:8000"
 
