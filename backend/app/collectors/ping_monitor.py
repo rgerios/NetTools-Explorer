@@ -33,32 +33,42 @@ async def ping_host(ip: str) -> tuple[Optional[float], float]:
         return None, 100.0
 
 
+def _store_ping_result(switch_id: int, latency: Optional[float], loss: float) -> None:
+    db = SessionLocal()
+    try:
+        db.add(
+            SwitchMetric(
+                switch_id=switch_id,
+                latency_ms=latency,
+                packet_loss_pct=loss,
+                cpu_pct=None,
+            )
+        )
+        sw_row = db.query(Switch).filter(Switch.id == switch_id).first()
+        if sw_row:
+            sw_row.status = "offline" if loss >= 100.0 else "online"
+        db.commit()
+    finally:
+        db.close()
+
+
+async def _ping_and_store(switch_id: int, ip: str) -> None:
+    latency, loss = await ping_host(ip)
+    _store_ping_result(switch_id, latency, loss)
+
+
 async def ping_monitor_loop(interval_seconds: int = 60) -> None:
-    """Continuously ping all registered switches and store latency/loss metrics."""
+    """Continuously ping all registered switches in parallel and store latency/loss metrics."""
     while True:
         try:
             db = SessionLocal()
             switches = db.query(Switch).all()
             db.close()
 
-            for sw in switches:
-                latency, loss = await ping_host(sw.ip_address)
-                db = SessionLocal()
-                try:
-                    db.add(
-                        SwitchMetric(
-                            switch_id=sw.id,
-                            latency_ms=latency,
-                            packet_loss_pct=loss,
-                            cpu_pct=None,
-                        )
-                    )
-                    sw_row = db.query(Switch).filter(Switch.id == sw.id).first()
-                    if sw_row:
-                        sw_row.status = "offline" if loss >= 100.0 else "online"
-                    db.commit()
-                finally:
-                    db.close()
+            await asyncio.gather(
+                *(_ping_and_store(sw.id, sw.ip_address) for sw in switches),
+                return_exceptions=True,
+            )
         except Exception as exc:
             logger.error("Ping monitor error: %s", exc)
 
