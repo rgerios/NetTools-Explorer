@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -255,3 +255,27 @@ class ManualTopologyOut(BaseModel):
 class ManualTopologyDetailOut(ManualTopologyOut):
     nodes: list[ManualTopologyNodeOut] = []
     edges: list[ManualTopologyEdgeOut] = []
+
+
+ALLOWED_USER_ROLES = {"admin", "analyst"}
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+    role: str = "analyst"
+
+    @field_validator("role")
+    @classmethod
+    def _validate_role(cls, v: str) -> str:
+        if v not in ALLOWED_USER_ROLES:
+            raise ValueError(f"role deve ser um de: {', '.join(sorted(ALLOWED_USER_ROLES))}")
+        return v
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    username: str
+    role: str
+    created_at: datetime
