@@ -2,13 +2,19 @@
 #
 # deploy.sh - Installer/deployer for NetTools Explorer via Docker Compose.
 #
+# Covers every prerequisite: if Docker (and Compose) aren't installed, this
+# script installs them for you (official get.docker.com script on Linux,
+# Homebrew cask / Docker.dmg on macOS), waits for the daemon to be ready,
+# generates strong secrets, builds the images and starts the stack.
+#
 # Usage:
-#   ./deploy.sh            Build images, generate secrets if needed, and start the stack
+#   ./deploy.sh            Install prereqs if needed, build and start the stack
 #   ./deploy.sh up         Same as above
 #   ./deploy.sh down       Stop and remove the containers (data volumes are kept)
 #   ./deploy.sh restart    Rebuild and restart the stack
 #   ./deploy.sh logs       Follow logs of all services
 #   ./deploy.sh status     Show container status
+#   -y / --yes             Skip confirmation prompts (e.g. for installing Docker)
 #
 set -euo pipefail
 
@@ -29,23 +35,167 @@ warn()  { echo -e "${YELLOW}[deploy]${NC} $1"; }
 error() { echo -e "${RED}[deploy]${NC} $1" >&2; }
 
 # ---------------------------------------------------------------------------
-# 1. Check Docker is installed and running
+# 1. Prerequisites: detect OS, install Docker (+ Compose) if missing, wait for
+#    the daemon to be up, and resolve which `compose` command to use.
 # ---------------------------------------------------------------------------
+ASSUME_YES=false
+
+detect_os() {
+  case "$(uname -s)" in
+    Darwin) echo "macos" ;;
+    Linux)
+      if grep -qi microsoft /proc/version 2>/dev/null; then
+        echo "wsl"
+      else
+        echo "linux"
+      fi
+      ;;
+    *) echo "other" ;;
+  esac
+}
+
+confirm() {
+  # confirm "pergunta" -> 0 (sim) / 1 (não)
+  if [ "$ASSUME_YES" = true ]; then
+    return 0
+  fi
+  local reply
+  read -r -p "$1 [s/N] " reply </dev/tty || return 1
+  case "$reply" in
+    [sSyY]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+install_docker_linux() {
+  info "Instalando o Docker via script oficial (get.docker.com)... isso vai pedir sua senha de sudo."
+  curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+  sh /tmp/get-docker.sh
+  rm -f /tmp/get-docker.sh
+
+  if command -v systemctl >/dev/null 2>&1; then
+    sudo systemctl enable --now docker || true
+  fi
+
+  if [ -n "${SUDO_USER:-${USER:-}}" ] && command -v usermod >/dev/null 2>&1; then
+    sudo usermod -aG docker "${SUDO_USER:-$USER}" || true
+    warn "Seu usuário foi adicionado ao grupo 'docker'. Pode ser necessário sair e entrar novamente (ou rodar 'newgrp docker') para usar o Docker sem sudo."
+  fi
+}
+
+install_docker_macos() {
+  if command -v brew >/dev/null 2>&1; then
+    info "Instalando o Docker Desktop via Homebrew (brew install --cask docker)..."
+    brew install --cask docker
+  else
+    warn "Homebrew não encontrado. Baixando o instalador oficial do Docker Desktop..."
+    local arch dmg_url
+    arch="$(uname -m)"
+    if [ "$arch" = "arm64" ]; then
+      dmg_url="https://desktop.docker.com/mac/main/arm64/Docker.dmg"
+    else
+      dmg_url="https://desktop.docker.com/mac/main/amd64/Docker.dmg"
+    fi
+    curl -fL "$dmg_url" -o /tmp/Docker.dmg
+    info "Montando e instalando o Docker.dmg (pode pedir sua senha)..."
+    hdiutil attach /tmp/Docker.dmg -nobrowse -quiet
+    sudo cp -R "/Volumes/Docker/Docker.app" /Applications/
+    hdiutil detach "/Volumes/Docker" -quiet || true
+    rm -f /tmp/Docker.dmg
+  fi
+
+  info "Abrindo o Docker Desktop..."
+  open -a Docker || true
+}
+
+install_docker() {
+  local os
+  os="$(detect_os)"
+
+  case "$os" in
+    linux)
+      confirm "Docker não foi encontrado. Instalar automaticamente agora (script oficial get.docker.com, requer sudo)?" || {
+        error "Instalação cancelada. Instale manualmente: curl -fsSL https://get.docker.com | sh"
+        exit 1
+      }
+      install_docker_linux
+      ;;
+    macos)
+      confirm "Docker não foi encontrado. Instalar o Docker Desktop automaticamente agora?" || {
+        error "Instalação cancelada. Baixe manualmente em: https://docs.docker.com/desktop/install/mac-install/"
+        exit 1
+      }
+      install_docker_macos
+      ;;
+    wsl)
+      error "Você está em WSL. O Docker não pode ser instalado automaticamente aqui."
+      echo "Instale o Docker Desktop no Windows (https://docs.docker.com/desktop/install/windows-install/)"
+      echo "e habilite a integração com esta distro WSL em Settings > Resources > WSL Integration."
+      exit 1
+      ;;
+    *)
+      error "Sistema operacional não reconhecido para instalação automática."
+      echo "Instale o Docker manualmente: https://docs.docker.com/get-docker/"
+      exit 1
+      ;;
+  esac
+}
+
+wait_for_docker_daemon() {
+  local attempts=0
+  until docker info >/dev/null 2>&1; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -eq 1 ]; then
+      info "Aguardando o Docker (daemon) iniciar..."
+    fi
+    if [ "$attempts" -ge 90 ]; then
+      return 1
+    fi
+    sleep 2
+  done
+  return 0
+}
+
+install_compose_plugin_linux() {
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update -y && sudo apt-get install -y docker-compose-plugin
+  elif command -v dnf >/dev/null 2>&1; then
+    sudo dnf install -y docker-compose-plugin
+  elif command -v yum >/dev/null 2>&1; then
+    sudo yum install -y docker-compose-plugin
+  elif command -v pacman >/dev/null 2>&1; then
+    sudo pacman -Sy --noconfirm docker-compose
+  fi
+}
+
 check_docker() {
   if ! command -v docker >/dev/null 2>&1; then
-    error "Docker não encontrado."
-    echo
-    echo "Instale o Docker antes de continuar:"
-    echo "  macOS:        https://docs.docker.com/desktop/install/mac-install/"
-    echo "  Windows/WSL:  https://docs.docker.com/desktop/install/windows-install/"
-    echo "  Linux:        curl -fsSL https://get.docker.com | sh"
-    exit 1
+    warn "Docker não encontrado neste sistema."
+    install_docker
+
+    if ! command -v docker >/dev/null 2>&1; then
+      error "O Docker ainda não está disponível no PATH depois da instalação."
+      echo "Abra um novo terminal (ou reinicie a sessão) e rode ./deploy.sh novamente."
+      exit 1
+    fi
   fi
 
   if ! docker info >/dev/null 2>&1; then
-    error "O Docker está instalado, mas o daemon não está rodando."
-    echo "Inicie o Docker Desktop (ou 'sudo systemctl start docker' no Linux) e tente novamente."
-    exit 1
+    local os
+    os="$(detect_os)"
+    if [ "$os" = "macos" ]; then
+      info "Docker instalado, mas o daemon não está rodando. Abrindo o Docker Desktop..."
+      open -a Docker || true
+    else
+      info "Docker instalado, mas o daemon não está rodando. Tentando iniciar o serviço..."
+      command -v systemctl >/dev/null 2>&1 && sudo systemctl start docker || true
+    fi
+
+    if ! wait_for_docker_daemon; then
+      error "O Docker não respondeu a tempo."
+      echo "Abra o Docker Desktop manualmente (ou rode 'sudo systemctl start docker' no Linux) e tente de novo."
+      exit 1
+    fi
   fi
 
   if docker compose version >/dev/null 2>&1; then
@@ -53,9 +203,19 @@ check_docker() {
   elif command -v docker-compose >/dev/null 2>&1; then
     COMPOSE=(docker-compose)
   else
-    error "Docker Compose não encontrado (nem 'docker compose' nem 'docker-compose')."
-    echo "Instale o plugin do Compose: https://docs.docker.com/compose/install/"
-    exit 1
+    warn "Docker Compose não encontrado. Tentando instalar o plugin..."
+    if [ "$(detect_os)" = "linux" ]; then
+      install_compose_plugin_linux
+    fi
+    if docker compose version >/dev/null 2>&1; then
+      COMPOSE=(docker compose)
+    elif command -v docker-compose >/dev/null 2>&1; then
+      COMPOSE=(docker-compose)
+    else
+      error "Não foi possível instalar o Docker Compose automaticamente."
+      echo "Instale manualmente: https://docs.docker.com/compose/install/"
+      exit 1
+    fi
   fi
 
   info "Docker ok ($(docker --version)), usando: ${COMPOSE[*]}"
@@ -179,7 +339,19 @@ do_status() {
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
-ACTION="${1:-up}"
+ACTION="up"
+
+for arg in "$@"; do
+  case "$arg" in
+    -y|--yes) ASSUME_YES=true ;;
+    up|down|restart|logs|status) ACTION="$arg" ;;
+    *)
+      error "Argumento desconhecido: $arg"
+      echo "Uso: ./deploy.sh [up|down|restart|logs|status] [-y|--yes]"
+      exit 1
+      ;;
+  esac
+done
 
 case "$ACTION" in
   up)      do_up ;;
@@ -187,9 +359,4 @@ case "$ACTION" in
   restart) do_restart ;;
   logs)    do_logs ;;
   status)  do_status ;;
-  *)
-    error "Ação desconhecida: $ACTION"
-    echo "Uso: ./deploy.sh [up|down|restart|logs|status]"
-    exit 1
-    ;;
 esac
