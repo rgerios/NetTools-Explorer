@@ -62,6 +62,21 @@ flowchart LR
 
 ## Como subir localmente
 
+A forma mais simples é usar o instalador incluso, que confere se o Docker está instalado, gera segredos fortes automaticamente (`.env`) na primeira execução, constrói as imagens e sobe tudo:
+
+```bash
+./deploy.sh
+```
+
+Outros comandos do instalador:
+```bash
+./deploy.sh status    # ver status dos containers
+./deploy.sh logs      # acompanhar logs em tempo real
+./deploy.sh restart   # reconstruir e reiniciar
+./deploy.sh down      # parar tudo (dados em volumes são preservados)
+```
+
+Se preferir rodar manualmente com o Compose:
 ```bash
 docker compose up -d --build
 ```
