@@ -262,7 +262,41 @@ ensure_env_file() {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Bring the stack up
+# 3. Generate a self-signed TLS certificate if one does not exist yet
+# ---------------------------------------------------------------------------
+CERTS_DIR="$ROOT_DIR/certs"
+
+ensure_tls_cert() {
+  if [ -f "$CERTS_DIR/fullchain.pem" ] && [ -f "$CERTS_DIR/privkey.pem" ]; then
+    info "Certificado TLS já existe em $CERTS_DIR, mantendo o atual."
+    return
+  fi
+
+  if ! command -v openssl >/dev/null 2>&1; then
+    error "openssl não encontrado; não foi possível gerar o certificado TLS autoassinado."
+    exit 1
+  fi
+
+  warn "Nenhum certificado TLS encontrado. Gerando um certificado autoassinado..."
+  mkdir -p "$CERTS_DIR"
+
+  local host_ip
+  host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  [ -z "$host_ip" ] && host_ip="127.0.0.1"
+
+  openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
+    -keyout "$CERTS_DIR/privkey.pem" \
+    -out "$CERTS_DIR/fullchain.pem" \
+    -subj "/CN=nettools-explorer" \
+    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:${host_ip}" \
+    >/dev/null 2>&1
+
+  info "Certificado autoassinado gerado em $CERTS_DIR (válido por 825 dias)."
+  warn "O navegador vai mostrar um aviso de certificado não confiável; isso é esperado com certificado autoassinado."
+}
+
+# ---------------------------------------------------------------------------
+# 4. Bring the stack up
 # ---------------------------------------------------------------------------
 wait_for_backend() {
   info "Aguardando o backend ficar saudável..."
@@ -281,6 +315,7 @@ wait_for_backend() {
 do_up() {
   check_docker
   ensure_env_file
+  ensure_tls_cert
 
   info "Construindo as imagens (backend, syslog, frontend)..."
   "${COMPOSE[@]}" build
@@ -293,7 +328,8 @@ do_up() {
   echo
   echo -e "${BOLD}NetTools Explorer está no ar.${NC}"
   echo
-  echo "  Frontend:  http://localhost:3000"
+  echo "  Frontend:  https://localhost  (aviso de certificado autoassinado é esperado)"
+  echo "             http://localhost:3000  (sem TLS, redireciona para https)"
   echo "  API:       http://localhost:8000/api/health"
   echo "  Syslog:    UDP/TCP 5514"
   echo
@@ -320,6 +356,7 @@ do_down() {
 do_restart() {
   check_docker
   info "Reconstruindo e reiniciando a stack..."
+  ensure_tls_cert
   "${COMPOSE[@]}" build
   "${COMPOSE[@]}" up -d --force-recreate
   wait_for_backend || true

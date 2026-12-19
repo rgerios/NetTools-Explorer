@@ -48,7 +48,7 @@ Cada função roda em seu próprio container via `docker-compose.yml`:
 flowchart LR
     SW["Switches (Cisco / Dell / Extreme / Juniper)"] -->|"SSH / Telnet"| BE["backend (FastAPI :8000)"]
     SW -->|"Syslog UDP/TCP :5514"| SY["syslog (Receptor Dedicado)"]
-    FE["frontend (React + Nginx :3000)"] -->|"/api/*"| BE
+    FE["frontend (React + Nginx :3000/:443)"] -->|"/api/*"| BE
     BE --> DB[("postgres (PostgreSQL 16 :5432)")]
     SY --> DB
 ```
@@ -56,7 +56,7 @@ flowchart LR
 1. **`postgres`** (`nettools_postgres`): Banco de dados PostgreSQL 16.
 2. **`backend`** (`nettools_backend`): API FastAPI, autenticação RBAC e coletores SSH/Telnet (`:8000`).
 3. **`syslog`** (`nettools_syslog`): Receptor Syslog UDP/TCP dedicado (`:5514/udp`, `:5514/tcp`).
-4. **`frontend`** (`nettools_frontend`): Interface React + Nginx com proxy reverso para `/api` (`:3000`).
+4. **`frontend`** (`nettools_frontend`): Interface React + Nginx com proxy reverso para `/api` (`:3000` HTTP, `:443` HTTPS).
 
 ---
 
@@ -81,8 +81,11 @@ Se preferir rodar manualmente com o Compose:
 docker compose up -d --build
 ```
 
+O `deploy.sh` gera automaticamente um certificado TLS autoassinado em `./certs/` na primeira execução (`certs/fullchain.pem` e `certs/privkey.pem`), usado pelo Nginx para servir HTTPS. O navegador vai exibir um aviso de certificado não confiável — isso é esperado, pois não é emitido por uma autoridade certificadora pública. Se preferir usar um certificado próprio (por exemplo, emitido por uma CA ou Let's Encrypt), basta substituir os dois arquivos em `./certs/` antes de subir a stack.
+
 Acesse:
-- **Frontend**: `http://localhost:3000`
+- **Frontend (HTTPS)**: `https://localhost`
+- **Frontend (HTTP, redireciona para HTTPS)**: `http://localhost:3000`
 - **API / Swagger**: `http://localhost:8000/docs`
 - **Syslog**: UDP/TCP na porta `5514`
 
