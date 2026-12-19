@@ -17,6 +17,7 @@ frontend/.vite/
 .env
 *.local
 certs/
+secrets/
 
 # IDE / OS
 .DS_Store

@@ -867,17 +867,6 @@ export default function App() {
               Entrar
             </button>
           </form>
-
-          <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700/60 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-            <div className="font-semibold text-slate-700 dark:text-slate-200">Perfis padrão para teste (apenas demo local):</div>
-            <div>
-              • <strong>Admin</strong> (total): <code className="bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">admin / admin123</code>
-            </div>
-            <div>
-              • <strong>Analista</strong> (leitura/MAC/syslog):{' '}
-              <code className="bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">analista / analista123</code>
-            </div>
-          </div>
         </div>
       </div>
     );

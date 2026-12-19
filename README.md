@@ -90,9 +90,11 @@ Acesse:
 - **Syslog**: UDP/TCP na porta `5514`
 
 ### Perfis de Acesso (Login)
-| Perfil | Usuário | Senha | Permissões |
-| :--- | :--- | :--- | :--- |
-| **Administrador** | `admin` | `admin123` | Acesso total: cadastrar/excluir switches e localidades, carregar demo, disparar coletas SSH/Telnet, importar `.log` |
-| **Analista** | `analista` | `analista123` | Somente leitura: visualizar Status, Topologia, Portas/VLANs, buscar MACs e analisar Syslogs |
+| Perfil | Permissões |
+| :--- | :--- |
+| **Administrador** | Acesso total: cadastrar/excluir switches e localidades, carregar demo, disparar coletas SSH/Telnet, importar `.log`, gerenciar usuários |
+| **Analista** | Somente leitura: visualizar Status, Topologia, Portas/VLANs, buscar MACs e analisar Syslogs |
 
-> ⚠️ **Apenas para demonstração local.** Essas credenciais são semeadas automaticamente na primeira inicialização. Antes de qualquer uso em produção, troque as senhas, defina `JWT_SECRET_KEY` e `SWITCH_CREDENTIALS_KEY` com valores aleatórios fortes em `.env` (veja `.env.example`), e nunca reutilize os valores padrão do repositório.
+No primeiro boot, o backend cria automaticamente um usuário `admin` com uma **senha aleatória**, exibida ao final do `./deploy.sh` e salva em `secrets/admin_password.txt` (não versionado no git). Troque essa senha após o primeiro login. Demais usuários (ex.: `analista`) devem ser criados manualmente na tela de **Usuários**, já logado como admin.
+
+> ⚠️ Além da senha do admin, defina `JWT_SECRET_KEY` e `SWITCH_CREDENTIALS_KEY` com valores aleatórios fortes em `.env` (veja `.env.example` — o `deploy.sh` já gera isso automaticamente) antes de qualquer uso em produção.

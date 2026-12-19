@@ -333,9 +333,17 @@ do_up() {
   echo "  API:       http://localhost:8000/api/health"
   echo "  Syslog:    UDP/TCP 5514"
   echo
-  echo "  Login padrão de demonstração (troque a senha em produção):"
-  echo "    admin    / admin123       (Administrador)"
-  echo "    analista / analista123    (Somente Leitura)"
+
+  local admin_creds_file="$ROOT_DIR/secrets/admin_password.txt"
+  if [ -f "$admin_creds_file" ]; then
+    echo -e "  ${BOLD}Credenciais do usuário admin (geradas no primeiro boot):${NC}"
+    echo "    $(cat "$admin_creds_file")"
+    echo "  (também salvas em: $admin_creds_file — guarde com segurança e troque a senha após o primeiro login)"
+    echo "  Crie os demais usuários (ex.: analista) na tela de Usuários após logar como admin."
+  else
+    echo "  Usuário admin já existia; a senha inicial não é exibida novamente."
+    echo "  Use 'Esqueci a senha' ou recrie-a via tela de Usuários se necessário."
+  fi
   echo
   echo "  Segredos (JWT_SECRET_KEY / SWITCH_CREDENTIALS_KEY) foram gerados em: $ENV_FILE"
   echo "  Guarde este arquivo com segurança e não o versione no git."

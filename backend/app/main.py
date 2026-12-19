@@ -1,5 +1,6 @@
 import asyncio
 import os
+import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -16,12 +17,35 @@ from app.routers import auth, manual_topology, sites, switches, syslogs, users
 from app.syslog.server import start_syslog_servers
 
 
+def _seed_admin_user(db) -> None:
+    """Create the initial admin user with a random password on first boot.
+
+    The generated password is written to ADMIN_CREDENTIALS_FILE (if set) so
+    the operator can retrieve it after deployment; it is never hardcoded.
+    """
+    password = secrets.token_urlsafe(18)
+    db.add(User(username="admin", password_hash=hash_password(password), role="admin"))
+
+    credentials_file = os.environ.get("ADMIN_CREDENTIALS_FILE")
+    if credentials_file:
+        os.makedirs(os.path.dirname(credentials_file), exist_ok=True)
+        with open(credentials_file, "w") as f:
+            f.write(f"admin:{password}\n")
+        os.chmod(credentials_file, 0o600)
+
+    print("=" * 60)
+    print("Usuário admin criado. Credenciais iniciais:")
+    print("  Usuário: admin")
+    print(f"  Senha:   {password}")
+    print("Troque essa senha após o primeiro login.")
+    print("=" * 60)
+
+
 def _seed_defaults() -> None:
     db = SessionLocal()
     try:
         if db.query(User).count() == 0:
-            db.add(User(username="admin", password_hash=hash_password("admin123"), role="admin"))
-            db.add(User(username="analista", password_hash=hash_password("analista123"), role="analyst"))
+            _seed_admin_user(db)
         if db.query(Site).count() == 0:
             db.add(Site(name="Hospital", description="Switches do complexo hospitalar", color="#10b981"))
             db.add(Site(name="Clínica X", description="Unidade Clínica X", color="#059669"))
