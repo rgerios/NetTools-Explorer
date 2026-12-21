@@ -187,8 +187,9 @@ export default function App() {
   const [showAddSite, setShowAddSite] = useState(false);
 
   const [topology, setTopology] = useState({ nodes: [], edges: [] });
-  const [insights, setInsights] = useState({ avg_latency_ms: 0, avg_packet_loss_pct: 0, avg_cpu_pct: 0, series: [] });
+  const [insights, setInsights] = useState({ avg_latency_ms: 0, avg_packet_loss_pct: 0, avg_cpu_pct: 0, has_cpu_support: true, latest: null, series: [] });
   const [insightsSwitchId, setInsightsSwitchId] = useState('');
+  const [insightsDays, setInsightsDays] = useState(7);
   const [macQuery, setMacQuery] = useState('');
   const [macResults, setMacResults] = useState([]);
   const [syslogs, setSyslogs] = useState([]);
@@ -330,8 +331,8 @@ export default function App() {
     if (res.ok) setTopology(await res.json());
   };
 
-  const fetchInsights = async (swId = insightsSwitchId) => {
-    const q = swId ? `?days=7&switch_id=${swId}` : '?days=7';
+  const fetchInsights = async (swId = insightsSwitchId, days = insightsDays) => {
+    const q = swId ? `?days=${days}&switch_id=${swId}` : `?days=${days}`;
     const res = await authFetch(`${API}/switches/insights${q}`);
     if (res.ok) setInsights(await res.json());
   };
@@ -1147,39 +1148,81 @@ export default function App() {
         {tab === 'insights' && (
           <div key="insights" className="space-y-6 animate-view">
             <PageHeader
-              title="Network Insights (Últimos 7 dias)"
-              subtitle="Monitoramento contínuo de Ping (latência/perda) e desempenho de CPU"
+              title={`Network Insights (Últimos ${insightsDays === 1 ? '24 horas' : `${insightsDays} dias`})`}
+              subtitle="Monitoramento contínuo de Ping (latência/perda) e uso de CPU"
             >
-              <select
-                value={insightsSwitchId}
-                onChange={(e) => {
-                  setInsightsSwitchId(e.target.value);
-                  fetchInsights(e.target.value);
-                }}
-                className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                <option value="">Todos os Switches</option>
-                {switches.map((sw) => (
-                  <option key={sw.id} value={sw.id}>
-                    {sw.name} ({sw.ip_address})
-                  </option>
-                ))}
-              </select>
+              <div className="flex gap-2 flex-wrap">
+                <select
+                  value={insightsDays}
+                  onChange={(e) => {
+                    const d = Number(e.target.value);
+                    setInsightsDays(d);
+                    fetchInsights(insightsSwitchId, d);
+                  }}
+                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <option value={1}>Últimas 24h</option>
+                  <option value={7}>Últimos 7 dias</option>
+                  <option value={30}>Últimos 30 dias</option>
+                </select>
+                <select
+                  value={insightsSwitchId}
+                  onChange={(e) => {
+                    setInsightsSwitchId(e.target.value);
+                    fetchInsights(e.target.value, insightsDays);
+                  }}
+                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <option value="">Todos os Switches</option>
+                  {switches.map((sw) => (
+                    <option key={sw.id} value={sw.id}>
+                      {sw.name} ({sw.ip_address})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </PageHeader>
+
+            {insights.latest?.recorded_at && (
+              <div className={`${CARD} p-3.5 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs`}>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Agora
+                </span>
+                <span className="text-slate-600 dark:text-slate-300">
+                  Latência: <b className="text-slate-900 dark:text-slate-50">{insights.latest.latency_ms != null ? `${insights.latest.latency_ms} ms` : '-'}</b>
+                </span>
+                <span className="text-slate-600 dark:text-slate-300">
+                  Perda: <b className="text-slate-900 dark:text-slate-50">{insights.latest.packet_loss_pct}%</b>
+                </span>
+                {insights.latest.cpu_pct != null && (
+                  <span className="text-slate-600 dark:text-slate-300">
+                    CPU: <b className="text-slate-900 dark:text-slate-50">{insights.latest.cpu_pct}%</b>
+                  </span>
+                )}
+                <span className="text-slate-400 dark:text-slate-500 ml-auto">
+                  Leitura em {new Date(insights.latest.recorded_at + 'Z').toLocaleString('pt-BR')}
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <StatPill label="Latência Média (Ping)" value={`${insights.avg_latency_ms} ms`} />
               <StatPill label="Perda de Pacotes Média" value={`${insights.avg_packet_loss_pct}%`} accent="text-amber-600" />
-              <StatPill label="Uso Médio de CPU" value={`${insights.avg_cpu_pct}%`} accent="text-emerald-600" />
+              <StatPill
+                label="Uso Médio de CPU"
+                value={insights.has_cpu_support ? `${insights.avg_cpu_pct}%` : 'N/D'}
+                accent="text-emerald-600"
+              />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {[
                 { key: 'latency_ms', title: 'Latência (ms)', color: '#10b981', unit: 'ms' },
                 { key: 'packet_loss_pct', title: 'Perda de Pacotes (%)', color: '#f59e0b', unit: '%' },
-                { key: 'cpu_pct', title: 'Desempenho de CPU (%)', color: '#0ea5e9', unit: '%' },
+                { key: 'cpu_pct', title: 'Uso de CPU (%)', color: '#0ea5e9', unit: '%' },
               ].map((chart) => {
-                const pts = insights.series || [];
+                const pts = (insights.series || []).filter((p) => chart.key !== 'cpu_pct' || p.cpu_pct != null);
                 const maxVal = Math.max(...pts.map((p) => p[chart.key] || 0), 1);
                 const poly = pts
                   .map((p, i) => {
@@ -1188,10 +1231,16 @@ export default function App() {
                     return `${x},${y}`;
                   })
                   .join(' ');
+                const formatLabel = (date) => (insights.hourly ? date.slice(11, 16) : date.slice(5));
+                const noCpuSupport = chart.key === 'cpu_pct' && !insights.has_cpu_support;
                 return (
                   <div key={chart.key} className={`${CARD} p-4 space-y-2`}>
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-50">{chart.title}</div>
-                    {pts.length > 0 ? (
+                    {noCpuSupport ? (
+                      <div className="h-36 flex items-center justify-center text-center text-xs text-slate-400 dark:text-slate-500 px-4">
+                        Coleta de CPU ainda não suportada para o(s) fabricante(s) selecionado(s).
+                      </div>
+                    ) : pts.length > 0 ? (
                       <svg viewBox="0 0 300 130" className="w-full h-36">
                         <polyline fill="none" stroke={chart.color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={poly} />
                         {pts.map((p, i) => {
@@ -1201,14 +1250,14 @@ export default function App() {
                             <g key={p.date}>
                               <circle cx={x} cy={y} r="4" fill={chart.color} />
                               <text x={x} y="126" textAnchor="middle" className="fill-slate-500 dark:fill-slate-400 text-[8px]">
-                                {p.date.slice(5)}
+                                {formatLabel(p.date)}
                               </text>
                             </g>
                           );
                         })}
                       </svg>
                     ) : (
-                      <div className="h-36 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">Sem dados nos últimos 7 dias</div>
+                      <div className="h-36 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">Sem dados no período</div>
                     )}
                   </div>
                 );

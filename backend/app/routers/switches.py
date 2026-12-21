@@ -9,6 +9,7 @@ from app.applog import log_event
 from app.auth import get_current_user, require_admin
 from app.collectors.config_collector import _diff_counts, _hash_config, capture_switch_config
 from app.collectors.switch_collector import collect_switch_data, fetch_port_detail
+from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import encrypt_secret
 from app.database import get_db
 from app.models import (
@@ -189,25 +190,29 @@ def network_insights(
         q = q.filter(SwitchMetric.switch_id == switch_id)
     rows = q.order_by(SwitchMetric.recorded_at.asc()).all()
 
-    # Aggregate by day (YYYY-MM-DD) for clean 7-day charts
+    # Short windows bucket by hour so a chart isn't a single flat point when a
+    # switch has only hours or a day of history; longer windows bucket by day.
+    hourly = days <= 2
+    bucket_fmt = "%Y-%m-%d %H:00" if hourly else "%Y-%m-%d"
+
     buckets: dict[str, dict[str, list[float]]] = {}
     for r in rows:
-        day_key = r.recorded_at.strftime("%Y-%m-%d")
-        if day_key not in buckets:
-            buckets[day_key] = {"lat": [], "loss": [], "cpu": []}
+        key = r.recorded_at.strftime(bucket_fmt)
+        if key not in buckets:
+            buckets[key] = {"lat": [], "loss": [], "cpu": []}
         if r.latency_ms is not None:
-            buckets[day_key]["lat"].append(r.latency_ms)
-        buckets[day_key]["loss"].append(r.packet_loss_pct)
+            buckets[key]["lat"].append(r.latency_ms)
+        buckets[key]["loss"].append(r.packet_loss_pct)
         if r.cpu_pct is not None:
-            buckets[day_key]["cpu"].append(r.cpu_pct)
+            buckets[key]["cpu"].append(r.cpu_pct)
 
     series = []
-    for day, vals in sorted(buckets.items()):
+    for key, vals in sorted(buckets.items()):
         avg_lat = round(sum(vals["lat"]) / len(vals["lat"]), 2) if vals["lat"] else 0.0
         avg_loss = round(sum(vals["loss"]) / len(vals["loss"]), 2) if vals["loss"] else 0.0
-        avg_cpu = round(sum(vals["cpu"]) / len(vals["cpu"]), 1) if vals["cpu"] else 0.0
+        avg_cpu = round(sum(vals["cpu"]) / len(vals["cpu"]), 1) if vals["cpu"] else None
         series.append({
-            "date": day,
+            "date": key,
             "latency_ms": avg_lat,
             "packet_loss_pct": avg_loss,
             "cpu_pct": avg_cpu,
@@ -217,11 +222,26 @@ def network_insights(
     all_loss = [r.packet_loss_pct for r in rows]
     all_cpu = [r.cpu_pct for r in rows if r.cpu_pct is not None]
 
+    latest = rows[-1] if rows else None
+    if switch_id is not None:
+        sw_for_support = db.query(Switch).get(switch_id)
+        has_cpu_support = bool(sw_for_support and get_vendor_profile(sw_for_support.vendor).parse_resource_usage)
+    else:
+        has_cpu_support = True
+
     return {
         "days": days,
+        "hourly": hourly,
         "avg_latency_ms": round(sum(all_lat) / len(all_lat), 2) if all_lat else 0.0,
         "avg_packet_loss_pct": round(sum(all_loss) / len(all_loss), 2) if all_loss else 0.0,
         "avg_cpu_pct": round(sum(all_cpu) / len(all_cpu), 1) if all_cpu else 0.0,
+        "has_cpu_support": has_cpu_support,
+        "latest": {
+            "latency_ms": latest.latency_ms if latest else None,
+            "packet_loss_pct": latest.packet_loss_pct if latest else None,
+            "cpu_pct": latest.cpu_pct if latest else None,
+            "recorded_at": latest.recorded_at.isoformat() if latest else None,
+        },
         "series": series,
     }
 

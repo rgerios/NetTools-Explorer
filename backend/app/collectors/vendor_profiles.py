@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from app.collectors import parsers
 
@@ -20,6 +20,11 @@ class VendorProfile:
     # Builds the single-interface detail command (full counters/errors/etc,
     # like Cisco's/Dell's `show interface(s) <name>`) for a given port name.
     interface_detail_cmd: Callable[[str], str]
+    # CPU/resource usage, periodically sampled for Network Insights. None for
+    # vendors whose exact output format hasn't been verified against a real
+    # device yet (better to show no data than a wrong parser silently).
+    resource_usage_cmd: Optional[str] = None
+    parse_resource_usage: Optional[Callable[[str], dict[str, Any]]] = None
 
 
 _CISCO_PROFILE = VendorProfile(
@@ -31,6 +36,8 @@ _CISCO_PROFILE = VendorProfile(
     parse_vlans=parsers.parse_cisco_vlans,
     parse_mac_table=parsers.parse_cisco_mac_table,
     interface_detail_cmd=lambda name: f"show interfaces {name}",
+    resource_usage_cmd="show processes cpu",
+    parse_resource_usage=parsers.parse_cisco_cpu_usage,
 )
 
 _DELL_OS6_PROFILE = VendorProfile(

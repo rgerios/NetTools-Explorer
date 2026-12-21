@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Optional
 
 from netmiko import ConnectHandler
 from sqlalchemy.orm import Session
@@ -51,6 +51,20 @@ def fetch_port_detail(switch: Switch, port_name: str) -> str:
         if switch.enable_secret:
             conn.enable()
         return conn.send_command(command)
+
+
+def fetch_resource_usage(switch: Switch) -> Optional[dict[str, Any]]:
+    """Connect live and return parsed CPU usage, for vendors with a verified
+    command/parser; None (silently) for vendors that don't have one yet."""
+    profile = get_vendor_profile(switch.vendor)
+    if not profile.resource_usage_cmd or not profile.parse_resource_usage:
+        return None
+    conn_params = _build_conn_params(switch, timeout=10)
+    with ConnectHandler(**conn_params) as conn:
+        if switch.enable_secret:
+            conn.enable()
+        output = conn.send_command(profile.resource_usage_cmd)
+    return profile.parse_resource_usage(output)
 
 
 def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:

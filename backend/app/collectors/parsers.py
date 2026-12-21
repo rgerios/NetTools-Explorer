@@ -327,6 +327,18 @@ def parse_dell_lldp_remote_device_summary(output: str) -> list[dict[str, Any]]:
     return neighbors
 
 
+_CISCO_CPU_RE = re.compile(r"CPU utilization for five seconds:\s*(\d+)%")
+
+
+def parse_cisco_cpu_usage(output: str) -> dict[str, Any]:
+    """Parse `show processes cpu` (Cisco IOS/IOS-XE/NX-OS), a one-line summary
+    whose format has been stable across Cisco platforms and versions."""
+    match = _CISCO_CPU_RE.search(output)
+    if not match:
+        return {}
+    return {"cpu_pct": float(match.group(1))}
+
+
 def parse_neighbors(output: str) -> dict[str, dict[str, str]]:
     """Parse `show cdp neighbors` or `show lldp neighbors` to map local_port -> remote info."""
     neighbors: dict[str, dict[str, str]] = {}
