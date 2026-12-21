@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.applog import log_event
 from app.auth import get_current_user, require_admin
 from app.collectors.config_collector import _diff_counts, _hash_config, capture_switch_config
-from app.collectors.switch_collector import collect_switch_data
+from app.collectors.switch_collector import collect_switch_data, fetch_port_detail
 from app.crypto import encrypt_secret
 from app.database import get_db
 from app.models import (
@@ -559,3 +559,29 @@ def trigger_collect(
         return collect_switch_data(sw, db)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.get("/{switch_id}/ports/{port_id}/live-detail")
+def port_live_detail(
+    switch_id: int,
+    port_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    sw = db.query(Switch).filter(Switch.id == switch_id).first()
+    if not sw:
+        raise HTTPException(status_code=404, detail="Switch não encontrado")
+    port = db.query(SwitchPort).filter(SwitchPort.id == port_id, SwitchPort.switch_id == switch_id).first()
+    if not port:
+        raise HTTPException(status_code=404, detail="Porta não encontrada")
+    try:
+        raw_output = fetch_port_detail(sw, port.name)
+    except Exception as exc:
+        log_event(
+            level="error",
+            source="port_live_detail",
+            switch_id=sw.id,
+            message=f"Falha ao buscar detalhes ao vivo da porta {port.name} em {sw.name} ({sw.ip_address}): {exc}",
+        )
+        raise HTTPException(status_code=502, detail=f"Falha ao buscar detalhes da porta: {exc}")
+    return {"port_name": port.name, "raw_output": raw_output}

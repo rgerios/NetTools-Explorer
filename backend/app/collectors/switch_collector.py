@@ -25,9 +25,7 @@ def _resolve_netmiko_device_type(vendor: str, protocol: str) -> str:
     return vendor
 
 
-def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
-    """Connect to a switch via SSH or Telnet, collect state, and persist to PostgreSQL."""
-    profile = get_vendor_profile(switch.vendor)
+def _build_conn_params(switch: Switch, timeout: int = 15) -> dict[str, Any]:
     device_type = _resolve_netmiko_device_type(switch.vendor, switch.protocol)
     conn_params: dict[str, Any] = {
         "device_type": device_type,
@@ -35,10 +33,30 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
         "username": switch.username,
         "password": decrypt_secret(switch.password),
         "port": switch.port,
-        "timeout": 15,
+        "timeout": timeout,
     }
     if switch.enable_secret:
         conn_params["secret"] = decrypt_secret(switch.enable_secret)
+    return conn_params
+
+
+def fetch_port_detail(switch: Switch, port_name: str) -> str:
+    """Connect live and return the raw output of the vendor's full
+    single-interface detail command (e.g. `show interface(s) <name>`),
+    carrying every counter/error/status field the device reports."""
+    profile = get_vendor_profile(switch.vendor)
+    conn_params = _build_conn_params(switch, timeout=20)
+    command = profile.interface_detail_cmd(port_name)
+    with ConnectHandler(**conn_params) as conn:
+        if switch.enable_secret:
+            conn.enable()
+        return conn.send_command(command)
+
+
+def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
+    """Connect to a switch via SSH or Telnet, collect state, and persist to PostgreSQL."""
+    profile = get_vendor_profile(switch.vendor)
+    conn_params = _build_conn_params(switch)
 
     try:
         with ConnectHandler(**conn_params) as conn:

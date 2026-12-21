@@ -198,6 +198,9 @@ export default function App() {
   const [appLogs, setAppLogs] = useState([]);
   const [appLogsLevel, setAppLogsLevel] = useState('');
   const [selectedPort, setSelectedPort] = useState(null);
+  const [portLiveDetail, setPortLiveDetail] = useState(null);
+  const [portLiveDetailLoading, setPortLiveDetailLoading] = useState(false);
+  const [portLiveDetailError, setPortLiveDetailError] = useState('');
 
   // Config versioning state
   const [configHistory, setConfigHistory] = useState([]);
@@ -347,6 +350,38 @@ export default function App() {
     ]);
     if (logsRes.ok) setSyslogs(await logsRes.json());
     if (statsRes.ok) setSyslogStats(await statsRes.json());
+  };
+
+  const openPortDetail = (port) => {
+    setSelectedPort(port);
+    setPortLiveDetail(null);
+    setPortLiveDetailError('');
+  };
+
+  const closePortDetail = () => {
+    setSelectedPort(null);
+    setPortLiveDetail(null);
+    setPortLiveDetailError('');
+  };
+
+  const fetchPortLiveDetail = async () => {
+    if (!selectedSwitch || !selectedPort) return;
+    setPortLiveDetailLoading(true);
+    setPortLiveDetailError('');
+    try {
+      const res = await authFetch(`${API}/switches/${selectedSwitch.id}/ports/${selectedPort.id}/live-detail`);
+      if (res.ok) {
+        const data = await res.json();
+        setPortLiveDetail(data.raw_output);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setPortLiveDetailError(err.detail || 'Falha ao buscar detalhes ao vivo da porta.');
+      }
+    } catch {
+      setPortLiveDetailError('Falha ao buscar detalhes ao vivo da porta.');
+    } finally {
+      setPortLiveDetailLoading(false);
+    }
   };
 
   const fetchAppLogs = async (level = appLogsLevel) => {
@@ -1342,7 +1377,7 @@ export default function App() {
                             {selectedSwitch.ports?.map((p, idx) => (
                               <div
                                 key={p.id}
-                                onClick={() => setSelectedPort(p)}
+                                onClick={() => openPortDetail(p)}
                                 title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.is_uplink ? ' | UPLINK' : ''}`}
                                 className={`h-8 rounded-md border flex flex-col items-center justify-center text-[10px] font-mono transition transform hover:scale-105 cursor-pointer ${
                                   p.is_uplink && p.status === 'up'
@@ -1374,7 +1409,7 @@ export default function App() {
                               {selectedSwitch.ports?.map((p) => (
                                 <tr
                                   key={p.id}
-                                  onClick={() => setSelectedPort(p)}
+                                  onClick={() => openPortDetail(p)}
                                   className="hover:bg-slate-50 dark:hover:bg-slate-700/40 cursor-pointer"
                                 >
                                   <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-50">{p.name}</td>
@@ -2264,9 +2299,9 @@ export default function App() {
 
       {/* Modal: Port Details */}
       {selectedPort && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50" onClick={() => setSelectedPort(null)}>
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50" onClick={closePortDetail}>
           <div
-            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-md space-y-4 shadow-xl animate-view"
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4 shadow-xl animate-view"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -2274,7 +2309,7 @@ export default function App() {
                 <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">Detalhes da Porta</div>
                 <h3 className="text-lg font-bold font-mono text-slate-900 dark:text-slate-50">{selectedPort.name}</h3>
               </div>
-              <button onClick={() => setSelectedPort(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+              <button onClick={closePortDetail} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -2353,8 +2388,33 @@ export default function App() {
               </div>
             )}
 
+            <div className="pt-1 border-t border-slate-100 dark:border-slate-700/60">
+              <div className="flex items-center justify-between gap-3 pt-3">
+                <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">
+                  Detalhes Completos (ao vivo, via SSH/Telnet)
+                </div>
+                <button onClick={fetchPortLiveDetail} disabled={portLiveDetailLoading} className={BTN.secondary}>
+                  <RefreshCw className={`w-3.5 h-3.5 ${portLiveDetailLoading ? 'animate-spin' : ''}`} />
+                  {portLiveDetailLoading ? 'Buscando...' : 'Buscar agora'}
+                </button>
+              </div>
+              {portLiveDetailError && (
+                <p className="text-xs text-rose-600 mt-2">{portLiveDetailError}</p>
+              )}
+              {portLiveDetail && (
+                <pre className="mt-3 bg-slate-900 text-emerald-200 text-[11px] leading-relaxed rounded-xl p-3.5 overflow-x-auto whitespace-pre-wrap max-h-80 overflow-y-auto font-mono">
+                  {portLiveDetail}
+                </pre>
+              )}
+              {!portLiveDetail && !portLiveDetailError && !portLiveDetailLoading && (
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2">
+                  Busca ao vivo o equivalente a <code className="bg-slate-100 dark:bg-slate-700 px-1 rounded">show interface {selectedPort.name}</code>, com contadores, erros, MTU, taxa de utilização e demais estatísticas do fabricante.
+                </p>
+              )}
+            </div>
+
             <div className="flex justify-end pt-2">
-              <button onClick={() => setSelectedPort(null)} className={BTN.ghost}>
+              <button onClick={closePortDetail} className={BTN.ghost}>
                 Fechar
               </button>
             </div>

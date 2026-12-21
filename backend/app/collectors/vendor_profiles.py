@@ -17,6 +17,9 @@ class VendorProfile:
     parse_interfaces_status: Callable[[str], list[dict[str, Any]]]
     parse_vlans: Callable[[str], list[dict[str, Any]]]
     parse_mac_table: Callable[[str], list[dict[str, Any]]]
+    # Builds the single-interface detail command (full counters/errors/etc,
+    # like Cisco's/Dell's `show interface(s) <name>`) for a given port name.
+    interface_detail_cmd: Callable[[str], str]
 
 
 _CISCO_PROFILE = VendorProfile(
@@ -27,6 +30,7 @@ _CISCO_PROFILE = VendorProfile(
     parse_interfaces_status=parsers.parse_cisco_interfaces_status,
     parse_vlans=parsers.parse_cisco_vlans,
     parse_mac_table=parsers.parse_cisco_mac_table,
+    interface_detail_cmd=lambda name: f"show interfaces {name}",
 )
 
 _DELL_OS6_PROFILE = VendorProfile(
@@ -37,6 +41,7 @@ _DELL_OS6_PROFILE = VendorProfile(
     parse_interfaces_status=parsers.parse_dell_os6_interfaces_status,
     parse_vlans=parsers.parse_dell_os6_vlans,
     parse_mac_table=parsers.parse_cisco_mac_table,  # Dell's MAC table output matches Cisco's format
+    interface_detail_cmd=lambda name: f"show interfaces {name}",
 )
 
 VENDOR_PROFILES: dict[str, VendorProfile] = {
