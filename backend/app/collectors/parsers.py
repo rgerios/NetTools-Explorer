@@ -1,5 +1,5 @@
 import re
-from typing import Any
+from typing import Any, Optional
 
 
 _INTERFACE_PREFIX_ALIASES = {
@@ -172,6 +172,159 @@ def classify_neighbor_capabilities(capabilities: list[str]) -> str:
     if "host" in caps_text or "station" in caps_text or "h" in tokens:
         return "host"
     return "other"
+
+
+_MAC_COLON_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+
+_DELL_PORT_ROW_RE = re.compile(
+    r"^(?P<port>(?:Gi|Te|Fa|Tw|Fo|Hu)\S*)\s+(?P<desc>.*?)\s+"
+    r"(?P<duplex>Full|Half|N/A)\s+(?P<speed>\d+|Unknown)\s+"
+    r"(?P<neg>Auto|Off)\s+(?P<link>Up|Down)\s+(?P<flow>On|Off)"
+    r"(?:\s+(?P<m>A|T)\s+(?P<vlan>.*\S)?)?\s*$"
+)
+_DELL_PORTCHANNEL_ROW_RE = re.compile(
+    r"^(?P<port>Po\d+)\s+(?P<desc>.*?)\s+(?P<link>Up|Down)\s+(?P<m>A|T)\s+(?P<vlan>.*\S)?\s*$"
+)
+
+
+def _build_dell_os6_port(groups: dict[str, Optional[str]]) -> dict[str, Any]:
+    link = groups.get("link")
+    status = "up" if link == "Up" else "down"
+    m_flag = groups.get("m")
+    vlan_raw = (groups.get("vlan") or "").strip()
+    port_type = "trunk" if m_flag == "T" else "access"
+
+    native_vlan = None
+    allowed_vlans = None
+    if port_type == "trunk":
+        allowed_vlans = vlan_raw or None
+        native_match = re.search(r"\((\d+)\)", vlan_raw)
+        if native_match:
+            native_vlan = int(native_match.group(1))
+    elif vlan_raw.isdigit():
+        native_vlan = int(vlan_raw)
+
+    duplex = groups.get("duplex")
+    duplex = None if duplex in (None, "N/A") else duplex.lower()
+    speed = groups.get("speed")
+    speed = None if speed in (None, "Unknown") else speed
+
+    return {
+        "name": groups["port"],
+        "description": (groups.get("desc") or "").strip() or None,
+        "status": status,
+        "duplex": duplex,
+        "speed": speed,
+        "port_type": port_type,
+        "native_vlan": native_vlan,
+        "allowed_vlans": allowed_vlans,
+        "is_uplink": port_type == "trunk",
+        "uplink_remote_device": None,
+        "uplink_remote_port": None,
+    }
+
+
+def parse_dell_os6_interfaces_status(output: str) -> list[dict[str, Any]]:
+    """Parse `show interfaces status` from Dell EMC Networking N-Series
+    switches (Dell Networking OS6 / classic CLI, e.g. N3000 series),
+    including the Port-Channel summary table at the end of the output."""
+    ports: list[dict[str, Any]] = []
+    current: Optional[dict[str, Any]] = None
+    for raw_line in output.splitlines():
+        line = raw_line.rstrip()
+        if not line.strip():
+            current = None
+            continue
+
+        match = _DELL_PORT_ROW_RE.match(line)
+        if match:
+            current = _build_dell_os6_port(match.groupdict())
+            ports.append(current)
+            continue
+
+        match = _DELL_PORTCHANNEL_ROW_RE.match(line)
+        if match:
+            current = _build_dell_os6_port(match.groupdict())
+            ports.append(current)
+            continue
+
+        stripped = line.strip()
+        if current is not None and current["port_type"] == "trunk" and re.match(r"^[\d,\-()]+$", stripped):
+            current["allowed_vlans"] = (current["allowed_vlans"] or "") + stripped
+            continue
+
+        current = None
+    return ports
+
+
+def parse_dell_os6_vlans(output: str) -> list[dict[str, Any]]:
+    """Parse `show vlan` from a Dell N-Series (OS6) switch."""
+    vlans: list[dict[str, Any]] = []
+    row_re = re.compile(r"^(?P<id>\d+)\s+(?P<name>\S+)\s+.*?\b(?P<type>Default|Static|Dynamic)\s*$")
+    for line in output.splitlines():
+        line = line.rstrip()
+        if not line.strip():
+            continue
+        match = row_re.match(line)
+        if match:
+            vlans.append({
+                "vlan_id": int(match.group("id")),
+                "name": match.group("name"),
+                "status": match.group("type").lower(),
+            })
+    return vlans
+
+
+def _dell_column_spans(separator_line: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in re.finditer(r"-+", separator_line)]
+
+
+def parse_dell_lldp_remote_device_summary(output: str) -> list[dict[str, Any]]:
+    """Parse `show lldp remote-device all` from a Dell N-Series (OS6) switch.
+
+    Dell's classic CLI has no CDP and no `show lldp neighbors detail`
+    equivalent; this summary table is the only neighbor view available, and
+    it carries no capability codes. Neighbors are classified as a switch
+    when their advertised Port ID looks like an interface name, or as a
+    generic host/end-device when it is a MAC address (e.g. an AP, phone or
+    camera advertising its own interface MAC as the port ID)."""
+    neighbors: list[dict[str, Any]] = []
+    spans: Optional[list[tuple[int, int]]] = None
+
+    for raw_line in output.splitlines():
+        line = raw_line.rstrip()
+        stripped = line.strip()
+        if re.match(r"^-{3,}(\s+-{2,})+$", stripped):
+            spans = _dell_column_spans(line)
+            continue
+        if not stripped or stripped.startswith(("Local", "Interface", "LLDP")):
+            continue
+        if spans is None or len(spans) < 4:
+            continue
+
+        cols = []
+        for i, (start, end) in enumerate(spans):
+            end_eff = len(line) if i == len(spans) - 1 else end
+            cols.append(line[start:end_eff].strip() if start < len(line) else "")
+
+        local_port = cols[0]
+        if not local_port:
+            continue
+        chassis_id = cols[2]
+        port_id = cols[3]
+        system_name = cols[4] if len(cols) > 4 else ""
+        remote_device = system_name or chassis_id or "Desconhecido"
+        is_host = bool(_MAC_COLON_RE.match(port_id))
+
+        neighbors.append({
+            "local_port": local_port,
+            "remote_device": remote_device,
+            "remote_port": port_id or "-",
+            "remote_ip": None,
+            "platform": None,
+            "capabilities": ["H"] if is_host else ["S"],
+        })
+    return neighbors
 
 
 def parse_neighbors(output: str) -> dict[str, dict[str, str]]:

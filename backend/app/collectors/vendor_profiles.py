@@ -1,0 +1,52 @@
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from app.collectors import parsers
+
+
+@dataclass
+class VendorProfile:
+    interfaces_status_cmd: str
+    vlan_cmd: str
+    mac_table_cmd: str
+    # "cdp_lldp": send both `show cdp neighbors detail` and
+    #   `show lldp neighbors detail`, each parsed with its own function.
+    # "lldp_summary": send a single neighbor-summary command with no
+    #   capability codes (e.g. Dell's `show lldp remote-device all`).
+    neighbors_kind: str
+    parse_interfaces_status: Callable[[str], list[dict[str, Any]]]
+    parse_vlans: Callable[[str], list[dict[str, Any]]]
+    parse_mac_table: Callable[[str], list[dict[str, Any]]]
+
+
+_CISCO_PROFILE = VendorProfile(
+    interfaces_status_cmd="show interfaces status",
+    vlan_cmd="show vlan brief",
+    mac_table_cmd="show mac address-table",
+    neighbors_kind="cdp_lldp",
+    parse_interfaces_status=parsers.parse_cisco_interfaces_status,
+    parse_vlans=parsers.parse_cisco_vlans,
+    parse_mac_table=parsers.parse_cisco_mac_table,
+)
+
+_DELL_OS6_PROFILE = VendorProfile(
+    interfaces_status_cmd="show interfaces status",
+    vlan_cmd="show vlan",
+    mac_table_cmd="show mac address-table",
+    neighbors_kind="lldp_summary",
+    parse_interfaces_status=parsers.parse_dell_os6_interfaces_status,
+    parse_vlans=parsers.parse_dell_os6_vlans,
+    parse_mac_table=parsers.parse_cisco_mac_table,  # Dell's MAC table output matches Cisco's format
+)
+
+VENDOR_PROFILES: dict[str, VendorProfile] = {
+    "cisco_ios": _CISCO_PROFILE,
+    "cisco_nxos": _CISCO_PROFILE,
+    "dell_os6": _DELL_OS6_PROFILE,
+}
+
+
+def get_vendor_profile(vendor: str) -> VendorProfile:
+    """Vendors without a dedicated profile fall back to Cisco-style commands
+    and parsing (the historical default), so behavior for them is unchanged."""
+    return VENDOR_PROFILES.get(vendor, _CISCO_PROFILE)

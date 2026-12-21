@@ -9,11 +9,10 @@ from app.collectors.parsers import (
     classify_neighbor_capabilities,
     normalize_port_name,
     parse_cdp_neighbors_detail,
-    parse_cisco_interfaces_status,
-    parse_cisco_mac_table,
-    parse_cisco_vlans,
+    parse_dell_lldp_remote_device_summary,
     parse_lldp_neighbors_detail,
 )
+from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import decrypt_secret
 from app.models import MacEntry, Switch, SwitchPort, Vlan
 
@@ -28,6 +27,7 @@ def _resolve_netmiko_device_type(vendor: str, protocol: str) -> str:
 
 def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
     """Connect to a switch via SSH or Telnet, collect state, and persist to PostgreSQL."""
+    profile = get_vendor_profile(switch.vendor)
     device_type = _resolve_netmiko_device_type(switch.vendor, switch.protocol)
     conn_params: dict[str, Any] = {
         "device_type": device_type,
@@ -45,17 +45,22 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
             if switch.enable_secret:
                 conn.enable()
 
-            int_out = conn.send_command("show interfaces status")
-            vlan_out = conn.send_command("show vlan brief")
-            mac_out = conn.send_command("show mac address-table")
-            cdp_out = conn.send_command("show cdp neighbors detail")
-            lldp_out = conn.send_command("show lldp neighbors detail")
+            int_out = conn.send_command(profile.interfaces_status_cmd)
+            vlan_out = conn.send_command(profile.vlan_cmd)
+            mac_out = conn.send_command(profile.mac_table_cmd)
 
-        ports_data = parse_cisco_interfaces_status(int_out)
-        vlans_data = parse_cisco_vlans(vlan_out)
-        macs_data = parse_cisco_mac_table(mac_out)
+            neighbors_raw: list[dict[str, Any]] = []
+            if profile.neighbors_kind == "cdp_lldp":
+                cdp_out = conn.send_command("show cdp neighbors detail")
+                lldp_out = conn.send_command("show lldp neighbors detail")
+                neighbors_raw = parse_cdp_neighbors_detail(cdp_out) + parse_lldp_neighbors_detail(lldp_out)
+            elif profile.neighbors_kind == "lldp_summary":
+                lldp_out = conn.send_command("show lldp remote-device all")
+                neighbors_raw = parse_dell_lldp_remote_device_summary(lldp_out)
 
-        neighbors_raw = parse_cdp_neighbors_detail(cdp_out) + parse_lldp_neighbors_detail(lldp_out)
+        ports_data = profile.parse_interfaces_status(int_out)
+        vlans_data = profile.parse_vlans(vlan_out)
+        macs_data = profile.parse_mac_table(mac_out)
         neighbors_by_port = {normalize_port_name(n["local_port"]): n for n in neighbors_raw}
 
         for p in ports_data:

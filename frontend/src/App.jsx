@@ -2232,7 +2232,8 @@ export default function App() {
               <select value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm">
                 <option value="cisco_ios">Cisco IOS / IOS-XE</option>
                 <option value="cisco_nxos">Cisco NX-OS</option>
-                <option value="dell_os10">Dell OS10</option>
+                <option value="dell_os6">Dell N-Series (OS6 / Classic CLI)</option>
+                <option value="dell_os10">Dell OS10 (PowerSwitch)</option>
                 <option value="extreme_exos">Extreme EXOS</option>
                 <option value="juniper_junos">Juniper Junos</option>
               </select>
