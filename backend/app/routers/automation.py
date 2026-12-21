@@ -1,0 +1,54 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, text
+from sqlalchemy.orm import Session
+
+from app import automation
+from app.auth import get_current_user, require_admin
+from app.database import get_db
+from app.models import User
+from app.schemas import AutomationIn
+
+router = APIRouter(prefix="/api/automation", tags=["automation"])
+
+
+def _state(db: Session) -> dict:
+    row = automation.get_settings(db)
+    storage = {}
+    for field, column in automation.RETENTION.items():
+        rows, oldest = db.query(func.count(), func.min(column)).one()
+        storage[field] = {"rows": rows, "oldest": oldest}
+    return {
+        **{field: getattr(row, field) for field in AutomationIn.model_fields},
+        "next_collect_at": automation.next_collection_at(row),
+        "last_collect_at": row.last_collect_at,
+        "last_collect_ok": row.last_collect_ok,
+        "last_collect_failed": row.last_collect_failed,
+        "last_collect_skipped": row.last_collect_skipped,
+        "collect_pending": row.collect_requested,
+        "progress": automation.progress,
+        "last_cleanup_at": row.last_cleanup_at,
+        "last_cleanup_removed": row.last_cleanup_removed,
+        "database_bytes": db.execute(text("SELECT pg_database_size(current_database())")).scalar(),
+        "storage": storage,
+    }
+
+
+@router.get("")
+def get_automation(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return _state(db)
+
+
+@router.put("")
+def update_automation(payload: AutomationIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    row = automation.get_settings(db)
+    for field, value in payload.model_dump().items():
+        setattr(row, field, value)
+    db.commit()
+    return _state(db)
+
+
+@router.post("/collect-now", status_code=202)
+def collect_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    automation.get_settings(db).collect_requested = True
+    db.commit()
+    return _state(db)

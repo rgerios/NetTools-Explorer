@@ -212,6 +212,27 @@ class AppLog(Base):
     switch: Mapped[Optional["Switch"]] = relationship()
 
 
+class AutomationSettings(Base):
+    """Single row (id=1): schedule, retention (days, 0 = forever) and last runs."""
+
+    __tablename__ = "automation_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collect_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    collect_interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    metrics_retention_days: Mapped[int] = mapped_column(Integer, default=90)
+    syslog_retention_days: Mapped[int] = mapped_column(Integer, default=90)
+    app_log_retention_days: Mapped[int] = mapped_column(Integer, default=90)
+
+    collect_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_collect_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_collect_ok: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_collect_failed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_collect_skipped: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_cleanup_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_cleanup_removed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
 class ManualTopology(Base):
     __tablename__ = "manual_topologies"
 

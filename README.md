@@ -22,6 +22,9 @@ Monitoramento periódico a cada **15 segundos** com visão consolidada por local
 ### Painel de saúde da rede
 Nota de 0 a 100, comparação com o período anterior e uma lista priorizada de problemas com a ação sugerida, cruzando syslog, ping, CPU, portas, MACs, STP e configuração. Inclui saúde por switch, mapa de calor de eventos, impacto da queda de cada switch e **Modo TV** para monitor de NOC. No mapa de topologia, clicar em um switch simula a queda dele.
 
+### Automação
+Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
+
 ### 2. Painel Frontal de Portas (LEDs) & Foto do Modelo
 Ao selecionar um switch, o sistema exibe o **painel frontal estilo rack** com LEDs coloridos (**verde** = conectada, **ciano** = uplink, **cinza** = desconectada), foto ilustrativa do modelo, tabela de portas, VLANs e tabela MAC.
 

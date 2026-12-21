@@ -17,6 +17,7 @@ import {
   Lock,
   LogOut,
   LayoutDashboard,
+  CalendarClock,
   Map,
   MapPin,
   Monitor,
@@ -43,6 +44,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
 import InsightsView from './InsightsView';
 import TopologyGraph from './TopologyGraph';
@@ -997,6 +999,8 @@ export default function App() {
       config_capture: 'Captura de Config (manual)',
       config_snapshot: 'Captura de Config (agendada)',
       ping_monitor: 'Monitor de Ping',
+      scheduled_collection: 'Coleta Automática',
+      cleanup: 'Limpeza de Dados',
       syslog_correlation: 'Correlação de Syslog',
       port_live_detail: 'Detalhe de Porta',
     };
@@ -1089,6 +1093,7 @@ export default function App() {
     {
       title: 'Sistema',
       items: [
+        { id: 'automation', label: 'Automação', icon: CalendarClock },
         { id: 'app-logs', label: 'Logs da aplicação', icon: ScrollText },
         ...(isAdmin ? [{ id: 'users', label: 'Usuários', icon: UserCog }] : []),
       ],
@@ -2318,6 +2323,8 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {tab === 'automation' && <AutomationView authFetch={authFetch} isAdmin={isAdmin} />}
 
         {tab === 'app-logs' && (
           <div key="app-logs" className="space-y-4 animate-view">

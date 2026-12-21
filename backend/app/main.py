@@ -9,12 +9,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app.auth import hash_password
+from app.automation import cleanup_loop, collection_loop
 from app.collectors.config_monitor import config_snapshot_loop
 from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import Base, SessionLocal, engine
-from app.models import Site, User
-from app.routers import auth, insights, logs, manual_topology, sites, switches, syslogs, users
+from app.models import AutomationSettings, Site, User
+from app.routers import auth, automation, insights, logs, manual_topology, sites, switches, syslogs, users
 from app.syslog.server import start_syslog_servers
 
 
@@ -58,6 +59,8 @@ def _seed_defaults() -> None:
             db.add(Site(name="Hospital", description="Switches do complexo hospitalar", color="#10b981"))
             db.add(Site(name="Clínica X", description="Unidade Clínica X", color="#059669"))
             db.add(Site(name="Sede Adm", description="Prédio administrativo", color="#34d399"))
+        if db.get(AutomationSettings, 1) is None:
+            db.add(AutomationSettings(id=1))
         db.commit()
     finally:
         db.close()
@@ -76,7 +79,10 @@ async def lifespan(app: FastAPI):
         )
     ping_task = asyncio.create_task(ping_monitor_loop(interval_seconds=60))
     config_task = asyncio.create_task(config_snapshot_loop(interval_seconds=86400))
+    automation_tasks = [asyncio.create_task(collection_loop()), asyncio.create_task(cleanup_loop())]
     yield
+    for task in automation_tasks:
+        task.cancel()
     ping_task.cancel()
     config_task.cancel()
     if udp_transport:
@@ -108,6 +114,7 @@ app.include_router(syslogs.router)
 app.include_router(manual_topology.router)
 app.include_router(users.router)
 app.include_router(logs.router)
+app.include_router(automation.router)
 
 
 @app.get("/api/health")

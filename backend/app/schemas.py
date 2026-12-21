@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -322,3 +322,14 @@ class UserOut(BaseModel):
     username: str
     role: str
     created_at: datetime
+
+
+RetentionDays = Literal[0, 30, 60, 90, 180, 365]
+
+
+class AutomationIn(BaseModel):
+    collect_enabled: bool
+    collect_interval_minutes: int = Field(ge=15, le=1440)
+    metrics_retention_days: RetentionDays
+    syslog_retention_days: RetentionDays
+    app_log_retention_days: RetentionDays

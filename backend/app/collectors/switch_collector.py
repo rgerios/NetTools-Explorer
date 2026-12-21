@@ -1,3 +1,5 @@
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Optional
 
@@ -67,7 +69,31 @@ def fetch_resource_usage(switch: Switch) -> Optional[dict[str, Any]]:
     return profile.parse_resource_usage(output)
 
 
+_collecting: set[int] = set()
+_collecting_guard = threading.Lock()
+
+
+@contextmanager
+def _exclusive(switch: Switch):
+    """Two collections of one switch at once (scheduled and manual) would
+    both replace its rows and leave duplicates."""
+    with _collecting_guard:
+        if switch.id in _collecting:
+            raise RuntimeError(f"Já existe uma coleta em andamento para {switch.name}")
+        _collecting.add(switch.id)
+    try:
+        yield
+    finally:
+        with _collecting_guard:
+            _collecting.discard(switch.id)
+
+
 def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
+    with _exclusive(switch):
+        return _collect(switch, db)
+
+
+def _collect(switch: Switch, db: Session) -> dict[str, Any]:
     """Connect to a switch via SSH or Telnet, collect state, and persist to PostgreSQL."""
     profile = get_vendor_profile(switch.vendor)
     conn_params = _build_conn_params(switch)
@@ -109,6 +135,8 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
                     )
 
         ports_data = profile.parse_interfaces_status(int_out)
+        if not ports_data and db.query(SwitchPort.id).filter(SwitchPort.switch_id == switch.id).first():
+            raise RuntimeError("nenhuma porta reconhecida na resposta; os dados anteriores foram mantidos")
         vlans_data = profile.parse_vlans(vlan_out)
         macs_data = profile.parse_mac_table(mac_out)
         neighbors_by_port = {normalize_port_name(n["local_port"]): n for n in neighbors_raw}
@@ -157,8 +185,8 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
             "stp_instances_collected": len(stp_data),
         }
     except Exception as exc:
-        switch.status = "offline"
-        db.commit()
+        # Status is left to the ping monitor: a login failure is not an outage.
+        db.rollback()
         log_event(
             level="error",
             source="collector",
