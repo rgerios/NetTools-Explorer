@@ -172,7 +172,10 @@ export default function App() {
 
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
-  const [tab, setTab] = useState('status');
+  const [tab, setTab] = useState('briefing');
+  const [briefing, setBriefing] = useState(null);
+  const [briefingLoading, setBriefingLoading] = useState(false);
+  const [briefingHours, setBriefingHours] = useState(24);
   const [sites, setSites] = useState([]);
   const [selectedSiteId, setSelectedSiteId] = useState('all');
   const [switches, setSwitches] = useState([]);
@@ -390,6 +393,16 @@ export default function App() {
     if (level) params.set('level', level);
     const res = await authFetch(`${API}/logs?${params.toString()}`);
     if (res.ok) setAppLogs(await res.json());
+  };
+
+  const fetchBriefing = async (hours = briefingHours) => {
+    setBriefingLoading(true);
+    try {
+      const res = await authFetch(`${API}/syslogs/briefing?hours=${hours}`);
+      if (res.ok) setBriefing(await res.json());
+    } finally {
+      setBriefingLoading(false);
+    }
   };
 
   // ---------- Config versioning ----------
@@ -710,6 +723,7 @@ export default function App() {
     fetchSyslogs();
     fetchRecentChanges();
     fetchAppLogs();
+    fetchBriefing();
   }, [token]);
 
   useEffect(() => {
@@ -882,6 +896,19 @@ export default function App() {
     return labels[source] || source;
   };
 
+  const greeting = () => {
+    const h = new Date().getHours();
+    if (h < 12) return 'Bom dia';
+    if (h < 18) return 'Boa tarde';
+    return 'Boa noite';
+  };
+
+  const severityBadgeClass = (label) => {
+    if (['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(label)) return 'bg-rose-100 text-rose-700 border-rose-200';
+    if (label === 'WARN') return 'bg-amber-100 text-amber-800 border-amber-200';
+    return 'bg-sky-100 text-sky-800 border-sky-200';
+  };
+
   if (!token) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-teal-50 to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-4 relative overflow-hidden">
@@ -947,6 +974,7 @@ export default function App() {
   }
 
   const navItems = [
+    { id: 'briefing', label: 'Painel', icon: Sun },
     { id: 'status', label: 'Status (Polling)', icon: Activity },
     { id: 'insights', label: 'Network Insights', icon: TrendingUp },
     { id: 'switches', label: 'Switches', icon: Server },
@@ -1142,6 +1170,188 @@ export default function App() {
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {tab === 'briefing' && (
+          <div key="briefing" className="space-y-6 animate-view">
+            <PageHeader
+              title={`${greeting()}, ${user?.username || ''}!`}
+              subtitle={`Resumo do ambiente com base nos logs recebidos nas últimas ${briefingHours === 24 ? '24 horas' : `${briefingHours}h`}`}
+            >
+              <div className="flex gap-2">
+                <select
+                  value={briefingHours}
+                  onChange={(e) => {
+                    const h = Number(e.target.value);
+                    setBriefingHours(h);
+                    fetchBriefing(h);
+                  }}
+                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <option value={6}>Últimas 6h</option>
+                  <option value={24}>Últimas 24h</option>
+                  <option value={72}>Últimos 3 dias</option>
+                  <option value={168}>Últimos 7 dias</option>
+                </select>
+                <button onClick={() => fetchBriefing()} disabled={briefingLoading} className={BTN.secondary}>
+                  <RefreshCw className={`w-3.5 h-3.5 ${briefingLoading ? 'animate-spin' : ''}`} />
+                  Atualizar
+                </button>
+              </div>
+            </PageHeader>
+
+            {!briefing ? (
+              <div className={`${CARD} p-8 text-center text-sm text-slate-400 dark:text-slate-500`}>Carregando painel...</div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <StatPill label="Mensagens recebidas" value={briefing.total_messages} />
+                  <StatPill label="Eventos críticos/erro" value={briefing.critical_count} accent="text-rose-600" />
+                  <StatPill label="Possíveis problemas" value={briefing.findings_count} accent="text-amber-600" />
+                  <StatPill label="Switches silenciosos" value={briefing.silent_switches.length} accent="text-slate-500" />
+                </div>
+
+                {briefing.findings_count === 0 && briefing.critical_count === 0 && (
+                  <div className={`${CARD} p-5 flex items-center gap-3 border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/5`}>
+                    <Sun className="w-6 h-6 text-emerald-600 flex-shrink-0" />
+                    <div className="text-sm text-emerald-800 dark:text-emerald-300">
+                      Ambiente tranquilo: nenhum evento crítico nem padrão suspeito nos logs recebidos no período.
+                    </div>
+                  </div>
+                )}
+
+                {briefing.correlated_events.length > 0 && (
+                  <div className={`${CARD} p-5 space-y-3`}>
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
+                      <Link2 className="w-4 h-4 text-amber-600" />
+                      Eventos correlacionados entre switches
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
+                      Vários switches registraram avisos/erros numa mesma janela de tempo — pode indicar uma causa em comum (reinício de um equipamento core, uplink, falha de energia/WAN).
+                    </p>
+                    <div className="space-y-2.5">
+                      {briefing.correlated_events.map((ev, idx) => (
+                        <div key={idx} className="border border-amber-200 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-500/5 rounded-xl p-3 text-xs space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-amber-800 dark:text-amber-300">
+                              {ev.switch_count} switches • {ev.event_count} eventos
+                            </span>
+                            <span className="text-slate-400 dark:text-slate-500">
+                              {new Date(ev.window_start + 'Z').toLocaleString('pt-BR')} – {new Date(ev.window_end + 'Z').toLocaleTimeString('pt-BR')}
+                            </span>
+                          </div>
+                          <div className="text-slate-600 dark:text-slate-300">
+                            Switches envolvidos: {ev.switches.join(', ')}
+                          </div>
+                          <ul className="mt-1 space-y-0.5">
+                            {ev.sample_messages.map((m, i) => (
+                              <li key={i} className="text-slate-500 dark:text-slate-400 font-mono">
+                                <span className="font-semibold">{m.switch_name}:</span> {m.message}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {briefing.flapping_ports.length > 0 && (
+                  <div className={`${CARD} p-5 space-y-3`}>
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
+                      <AlertTriangle className="w-4 h-4 text-rose-600" />
+                      Portas com flapping (oscilando up/down)
+                    </div>
+                    <div className="space-y-2">
+                      {briefing.flapping_ports.map((f, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-3 border border-rose-200 dark:border-rose-500/20 bg-rose-50/60 dark:bg-rose-500/5 rounded-xl px-3.5 py-2.5 text-xs">
+                          <div>
+                            <span className="font-semibold text-rose-800 dark:text-rose-300">{f.switch_name}</span>
+                            <span className="text-slate-500 dark:text-slate-400"> • porta {f.interface}</span>
+                          </div>
+                          <span className="font-mono text-rose-700 dark:text-rose-300">{f.occurrences}x</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {briefing.silent_switches.length > 0 && (
+                  <div className={`${CARD} p-5 space-y-3`}>
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
+                      <Terminal className="w-4 h-4 text-slate-400" />
+                      Switches sem syslog no período
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {briefing.silent_switches.map((s) => (
+                        <span key={s.switch_id} className="text-xs bg-slate-100 dark:bg-slate-700/50 text-slate-600 dark:text-slate-300 px-2.5 py-1 rounded-full">
+                          {s.switch_name}{s.last_seen ? ` (último: ${new Date(s.last_seen + 'Z').toLocaleString('pt-BR')})` : ' (nunca)'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className={`${CARD} p-5 space-y-3`}>
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Switches mais ativos nos logs</div>
+                    <div className="space-y-1.5">
+                      {briefing.top_switches.map((s) => (
+                        <div key={s.switch_id ?? 'unknown'} className="flex items-center justify-between text-xs py-1 border-b border-slate-50 dark:border-slate-700/40 last:border-0">
+                          <span className="text-slate-700 dark:text-slate-200">{s.switch_name}</span>
+                          <span className="flex items-center gap-2">
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${severityBadgeClass(s.worst_severity_label)}`}>
+                              {s.worst_severity_label}
+                            </span>
+                            <span className="font-mono text-slate-500 dark:text-slate-400">{s.count}</span>
+                          </span>
+                        </div>
+                      ))}
+                      {briefing.top_switches.length === 0 && (
+                        <div className="text-xs text-slate-400 dark:text-slate-500">Sem mensagens no período.</div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className={`${CARD} p-5 space-y-3`}>
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Principais tipos de evento (mnemonic)</div>
+                    <div className="space-y-1.5">
+                      {briefing.top_mnemonics.map((m) => (
+                        <div key={m.mnemonic} className="flex items-center justify-between text-xs py-1 border-b border-slate-50 dark:border-slate-700/40 last:border-0">
+                          <span className="font-mono text-slate-700 dark:text-slate-200">{m.mnemonic}</span>
+                          <span className="font-mono text-slate-500 dark:text-slate-400">{m.count}</span>
+                        </div>
+                      ))}
+                      {briefing.top_mnemonics.length === 0 && (
+                        <div className="text-xs text-slate-400 dark:text-slate-500">Sem mensagens classificadas no período.</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`${CARD} p-5 space-y-3`}>
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Logs críticos mais recentes</div>
+                  <div className="space-y-1.5 max-h-80 overflow-y-auto">
+                    {briefing.headline_events.map((e) => (
+                      <div key={e.id} className="flex items-start gap-3 text-xs py-1.5 border-b border-slate-50 dark:border-slate-700/40 last:border-0">
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold flex-shrink-0 ${severityBadgeClass(e.severity_label)}`}>
+                          {e.severity_label}
+                        </span>
+                        <span className="text-slate-400 dark:text-slate-500 flex-shrink-0 font-mono">
+                          {new Date(e.received_at + 'Z').toLocaleTimeString('pt-BR')}
+                        </span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200 flex-shrink-0">{e.switch_name}</span>
+                        <span className="text-slate-600 dark:text-slate-300">{e.message}</span>
+                      </div>
+                    ))}
+                    {briefing.headline_events.length === 0 && (
+                      <div className="text-xs text-slate-400 dark:text-slate-500">Nenhum evento crítico/aviso no período.</div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
