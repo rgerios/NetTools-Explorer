@@ -10,6 +10,10 @@ logger = logging.getLogger(__name__)
 
 
 def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
+    # Some devices pad or terminate messages with NUL bytes, which Postgres
+    # text columns reject outright ("a string literal cannot contain NUL
+    # (0x00) characters"); strip them rather than losing the message.
+    raw = raw.replace("\x00", "")
     parsed = parse_syslog_line(raw, source_ip=source_ip)
     db = SessionLocal()
     try:
