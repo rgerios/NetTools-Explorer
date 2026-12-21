@@ -14,7 +14,7 @@ from app.collectors.parsers import (
 )
 from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import decrypt_secret
-from app.models import MacEntry, Switch, SwitchPort, Vlan
+from app.models import MacEntry, StpPortState, StpVlanInstance, Switch, SwitchPort, Vlan
 
 
 def _resolve_netmiko_device_type(vendor: str, protocol: str) -> str:
@@ -90,6 +90,21 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
                 lldp_out = conn.send_command("show lldp remote-device all")
                 neighbors_raw = parse_dell_lldp_remote_device_summary(lldp_out)
 
+            stp_data: list[dict[str, Any]] = []
+            if profile.stp_cmd and profile.parse_stp:
+                try:
+                    stp_out = conn.send_command(profile.stp_cmd)
+                    stp_data = profile.parse_stp(stp_out)
+                except Exception as exc:
+                    # Non-fatal: STP support not being there/working shouldn't
+                    # fail the whole collection (ports/vlans/MACs still matter).
+                    log_event(
+                        level="warning",
+                        source="collector",
+                        switch_id=switch.id,
+                        message=f"Falha ao coletar Spanning-Tree de {switch.name}: {exc}",
+                    )
+
         ports_data = profile.parse_interfaces_status(int_out)
         vlans_data = profile.parse_vlans(vlan_out)
         macs_data = profile.parse_mac_table(mac_out)
@@ -113,6 +128,7 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
         db.query(SwitchPort).filter(SwitchPort.switch_id == switch.id).delete()
         db.query(Vlan).filter(Vlan.switch_id == switch.id).delete()
         db.query(MacEntry).filter(MacEntry.switch_id == switch.id).delete()
+        db.query(StpVlanInstance).filter(StpVlanInstance.switch_id == switch.id).delete()
 
         for p in ports_data:
             db.add(SwitchPort(switch_id=switch.id, **p))
@@ -120,6 +136,11 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
             db.add(Vlan(switch_id=switch.id, **v))
         for m in macs_data:
             db.add(MacEntry(switch_id=switch.id, **m))
+        for inst in stp_data:
+            ports = inst.pop("ports", [])
+            instance_row = StpVlanInstance(switch_id=switch.id, **inst)
+            instance_row.ports = [StpPortState(**p) for p in ports]
+            db.add(instance_row)
 
         switch.status = "online"
         switch.last_collected_at = datetime.utcnow()
@@ -130,6 +151,7 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
             "ports_collected": len(ports_data),
             "vlans_collected": len(vlans_data),
             "macs_collected": len(macs_data),
+            "stp_instances_collected": len(stp_data),
         }
     except Exception as exc:
         switch.status = "offline"

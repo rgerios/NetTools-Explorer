@@ -105,6 +105,30 @@ class MacEntryOut(BaseModel):
     last_seen: datetime
 
 
+class StpPortStateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    interface: str
+    role: str
+    state: str
+    cost: Optional[int] = None
+    priority: Optional[int] = None
+
+
+class StpVlanInstanceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    vlan_id: int
+    is_root_bridge: bool
+    root_priority: Optional[int] = None
+    root_address: Optional[str] = None
+    bridge_priority: Optional[int] = None
+    bridge_address: Optional[str] = None
+    root_port: Optional[str] = None
+    collected_at: datetime
+    ports: list[StpPortStateOut] = []
+
+
 class SwitchOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -129,6 +153,7 @@ class SwitchDetailOut(SwitchOut):
     ports: list[SwitchPortOut] = []
     vlans: list[VlanOut] = []
     mac_entries: list[MacEntryOut] = []
+    stp_instances: list[StpVlanInstanceOut] = []
 
 
 class SyslogOut(BaseModel):

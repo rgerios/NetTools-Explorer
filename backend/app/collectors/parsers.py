@@ -330,6 +330,114 @@ def parse_dell_lldp_remote_device_summary(output: str) -> list[dict[str, Any]]:
 _CISCO_CPU_RE = re.compile(r"CPU utilization for five seconds:\s*(\d+)%")
 
 
+_STP_VLAN_HEADER_RE = re.compile(r"^(?:VLAN0*(\d+)|MST(\d+))\s*$")
+_STP_PRIORITY_RE = re.compile(r"Priority\s+(\d+)")
+_STP_ADDRESS_RE = re.compile(r"Address\s+([0-9A-Fa-f.:]+)")
+_STP_PORT_ROW_RE = re.compile(
+    r"^(\S+)\s+(Root|Desg|Altn|Back|Boun|Edge)\s+(FWD|BLK|LRN|LIS|BKN\*?)\s+(\d+)\s+(\d+)\.(\d+)\s+(\S.*)?$"
+)
+
+_STP_ROLE_LABELS = {
+    "Root": "root",
+    "Desg": "designated",
+    "Altn": "alternate",
+    "Back": "backup",
+    "Boun": "boundary",
+    "Edge": "edge",
+}
+_STP_STATE_LABELS = {
+    "FWD": "forwarding",
+    "BLK": "blocking",
+    "LRN": "learning",
+    "LIS": "listening",
+}
+
+
+def parse_cisco_spanning_tree(output: str) -> list[dict[str, Any]]:
+    """Parse `show spanning-tree` (Cisco PVST+/Rapid-PVST), one block per VLAN:
+    root bridge id/address, whether this switch is the root, this switch's own
+    bridge id, and the role/state of every interface in that instance."""
+    instances: list[dict[str, Any]] = []
+    current: Optional[dict[str, Any]] = None
+    section: Optional[str] = None  # "root" | "bridge" | None, while parsing Priority/Address pairs
+    in_table = False
+
+    for line in output.splitlines():
+        stripped = line.strip()
+        header_match = _STP_VLAN_HEADER_RE.match(stripped)
+        if header_match:
+            if current:
+                instances.append(current)
+            vlan_num = header_match.group(1) or header_match.group(2)
+            current = {
+                "vlan_id": int(vlan_num),
+                "is_root_bridge": False,
+                "root_priority": None,
+                "root_address": None,
+                "bridge_priority": None,
+                "bridge_address": None,
+                "root_port": None,
+                "ports": [],
+            }
+            section = None
+            in_table = False
+            continue
+
+        if current is None:
+            continue
+
+        if stripped.startswith("Root ID"):
+            section = "root"
+            in_table = False
+        elif stripped.startswith("Bridge ID"):
+            section = "bridge"
+            in_table = False
+        elif stripped.startswith("Interface"):
+            in_table = True
+            section = None
+            continue
+        elif stripped.startswith("---"):
+            continue
+
+        if section == "root":
+            prio_match = _STP_PRIORITY_RE.search(stripped)
+            if prio_match:
+                current["root_priority"] = int(prio_match.group(1))
+            addr_match = _STP_ADDRESS_RE.search(stripped)
+            if addr_match:
+                current["root_address"] = addr_match.group(1)
+            if "This bridge is the root" in stripped:
+                current["is_root_bridge"] = True
+            port_match = re.search(r"^Port\s+\d+\s*\(([^)]+)\)", stripped)
+            if port_match:
+                current["root_port"] = port_match.group(1)
+        elif section == "bridge":
+            prio_match = _STP_PRIORITY_RE.search(stripped)
+            if prio_match:
+                current["bridge_priority"] = int(prio_match.group(1))
+            addr_match = _STP_ADDRESS_RE.search(stripped)
+            if addr_match:
+                current["bridge_address"] = addr_match.group(1)
+
+        if in_table:
+            row_match = _STP_PORT_ROW_RE.match(stripped)
+            if row_match:
+                iface, role, state, cost, prio, _nbr, _type = row_match.groups()
+                current["ports"].append(
+                    {
+                        "interface": iface,
+                        "role": _STP_ROLE_LABELS.get(role, role.lower()),
+                        "state": _STP_STATE_LABELS.get(state, state.lower()),
+                        "cost": int(cost),
+                        "priority": int(prio),
+                    }
+                )
+
+    if current:
+        instances.append(current)
+    return instances
+
+
 def parse_cisco_cpu_usage(output: str) -> dict[str, Any]:
     """Parse `show processes cpu` (Cisco IOS/IOS-XE/NX-OS), a one-line summary
     whose format has been stable across Cisco platforms and versions."""

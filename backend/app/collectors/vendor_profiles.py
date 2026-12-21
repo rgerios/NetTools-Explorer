@@ -25,6 +25,10 @@ class VendorProfile:
     # device yet (better to show no data than a wrong parser silently).
     resource_usage_cmd: Optional[str] = None
     parse_resource_usage: Optional[Callable[[str], dict[str, Any]]] = None
+    # Spanning-Tree status per VLAN instance. Same "None means unverified for
+    # this vendor" policy as resource_usage_cmd above.
+    stp_cmd: Optional[str] = None
+    parse_stp: Optional[Callable[[str], list[dict[str, Any]]]] = None
 
 
 _CISCO_PROFILE = VendorProfile(
@@ -38,6 +42,8 @@ _CISCO_PROFILE = VendorProfile(
     interface_detail_cmd=lambda name: f"show interfaces {name}",
     resource_usage_cmd="show processes cpu",
     parse_resource_usage=parsers.parse_cisco_cpu_usage,
+    stp_cmd="show spanning-tree",
+    parse_stp=parsers.parse_cisco_spanning_tree,
 )
 
 _DELL_OS6_PROFILE = VendorProfile(

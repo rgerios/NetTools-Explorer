@@ -55,6 +55,7 @@ class Switch(Base):
     vlans: Mapped[list["Vlan"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     mac_entries: Mapped[list["MacEntry"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     syslogs: Mapped[list["SyslogMessage"]] = relationship(back_populates="switch")
+    stp_instances: Mapped[list["StpVlanInstance"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     metrics: Mapped[list["SwitchMetric"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     config_snapshots: Mapped[list["SwitchConfigSnapshot"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
     site: Mapped[Optional["Site"]] = relationship(back_populates="switches")
@@ -122,6 +123,38 @@ class MacEntry(Base):
     last_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     switch: Mapped["Switch"] = relationship(back_populates="mac_entries")
+
+
+class StpVlanInstance(Base):
+    __tablename__ = "stp_vlan_instances"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    vlan_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    is_root_bridge: Mapped[bool] = mapped_column(Boolean, default=False)
+    root_priority: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    root_address: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    bridge_priority: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    bridge_address: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    root_port: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    collected_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    switch: Mapped["Switch"] = relationship(back_populates="stp_instances")
+    ports: Mapped[list["StpPortState"]] = relationship(back_populates="instance", cascade="all, delete-orphan")
+
+
+class StpPortState(Base):
+    __tablename__ = "stp_port_states"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    instance_id: Mapped[int] = mapped_column(ForeignKey("stp_vlan_instances.id", ondelete="CASCADE"), index=True)
+    interface: Mapped[str] = mapped_column(String(64), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)  # root | designated | alternate | backup | disabled
+    state: Mapped[str] = mapped_column(String(16), nullable=False)  # forwarding | blocking | learning | listening | disabled
+    cost: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    priority: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    instance: Mapped["StpVlanInstance"] = relationship(back_populates="ports")
 
 
 class SyslogMessage(Base):

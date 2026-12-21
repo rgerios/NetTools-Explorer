@@ -7,6 +7,7 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  Crown,
   FileDiff,
   GitBranch,
   HardDrive,
@@ -395,6 +396,12 @@ export default function App() {
     if (res.ok) setAppLogs(await res.json());
   };
 
+  const [stpOverview, setStpOverview] = useState(null);
+  const fetchStpOverview = async () => {
+    const res = await authFetch(`${API}/switches/stp/overview`);
+    if (res.ok) setStpOverview(await res.json());
+  };
+
   const fetchBriefing = async (hours = briefingHours) => {
     setBriefingLoading(true);
     try {
@@ -724,6 +731,7 @@ export default function App() {
     fetchRecentChanges();
     fetchAppLogs();
     fetchBriefing();
+    fetchStpOverview();
   }, [token]);
 
   useEffect(() => {
@@ -847,6 +855,7 @@ export default function App() {
         await fetchSwitches();
         await fetchStatusSummary();
         await fetchTopology();
+        await fetchStpOverview();
         if (selectedSwitch?.id === id) await fetchSwitchDetail(id);
         pushToast('Coleta concluída com sucesso.', 'success');
       }
@@ -1478,6 +1487,45 @@ export default function App() {
 
         {tab === 'switches' && (
           <div key="switches" className="space-y-5 animate-view">
+            {/* Spanning-Tree cross-switch overview */}
+            {stpOverview && stpOverview.vlans.length > 0 && (
+              <div className={`${CARD} p-4 space-y-2.5`}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
+                    <GitBranch className="w-4 h-4 text-emerald-600" />
+                    Spanning-Tree: Root Bridge por VLAN
+                  </div>
+                  {stpOverview.inconsistent_count > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full">
+                      <AlertTriangle className="w-3 h-3" />
+                      {stpOverview.inconsistent_count} VLAN(s) com root divergente
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {stpOverview.vlans.map((v) => (
+                    <div
+                      key={v.vlan_id}
+                      className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1.5 ${
+                        v.inconsistent
+                          ? 'bg-rose-50 border-rose-200 text-rose-700'
+                          : 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20 text-amber-800 dark:text-amber-300'
+                      }`}
+                      title={v.inconsistent ? `Root divergente: ${v.all_root_addresses.join(', ')}` : v.root_address || ''}
+                    >
+                      {v.inconsistent ? <AlertTriangle className="w-3 h-3" /> : <Crown className="w-3 h-3" />}
+                      <span className="font-mono font-semibold">VLAN {v.vlan_id}</span>
+                      <span>
+                        {v.inconsistent
+                          ? `${v.claimed_roots.length || v.all_root_addresses.length} roots distintos`
+                          : v.root_switch_name || v.root_address || 'root fora da coleta'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Site / Location Filter Bar */}
             <div className={`flex flex-wrap items-center justify-between gap-3 ${CARD} p-3`}>
               <div className="flex flex-wrap items-center gap-2">
@@ -1590,7 +1638,7 @@ export default function App() {
                         </p>
                       </div>
                       <div className="flex gap-1.5 flex-wrap">
-                        {['ports', 'vlans', 'macs', 'config'].map((t) => (
+                        {['ports', 'vlans', 'macs', 'stp', 'config'].map((t) => (
                           <button
                             key={t}
                             onClick={() => setSwitchDetailTab(t)}
@@ -1599,12 +1647,15 @@ export default function App() {
                             }`}
                           >
                             {t === 'config' && <History className="w-3 h-3" />}
+                            {t === 'stp' && <GitBranch className="w-3 h-3" />}
                             {t === 'ports'
                               ? `Portas (${selectedSwitch.ports?.length || 0})`
                               : t === 'vlans'
                               ? `VLANs (${selectedSwitch.vlans?.length || 0})`
                               : t === 'macs'
                               ? `MACs (${selectedSwitch.mac_entries?.length || 0})`
+                              : t === 'stp'
+                              ? `Spanning-Tree (${selectedSwitch.stp_instances?.length || 0})`
                               : 'Versionamento de Config'}
                           </button>
                         ))}
@@ -1730,6 +1781,110 @@ export default function App() {
                             ))}
                           </tbody>
                         </table>
+                      </div>
+                    )}
+
+                    {switchDetailTab === 'stp' && (
+                      <div className="space-y-4">
+                        {(!selectedSwitch.stp_instances || selectedSwitch.stp_instances.length === 0) && (
+                          <div className="text-xs text-slate-400 dark:text-slate-500 text-center py-8">
+                            Nenhum dado de Spanning-Tree coletado ainda (clique em "Coletar" na lista de switches, ou o fabricante ainda não tem suporte verificado para STP).
+                          </div>
+                        )}
+                        {selectedSwitch.stp_instances?.map((inst) => (
+                          <div key={inst.id} className={`${CARD} p-4 space-y-3`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-50">VLAN {inst.vlan_id}</span>
+                                {inst.is_root_bridge && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
+                                    <Crown className="w-3 h-3" />
+                                    Este switch é o Root Bridge
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                                Coletado em {new Date(inst.collected_at + 'Z').toLocaleString('pt-BR')}
+                              </span>
+                            </div>
+
+                            <div
+                              className={`rounded-xl p-3 text-xs grid grid-cols-2 sm:grid-cols-4 gap-3 ${
+                                inst.is_root_bridge
+                                  ? 'bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20'
+                                  : 'bg-slate-50 dark:bg-slate-700/30 border border-slate-100 dark:border-slate-700'
+                              }`}
+                            >
+                              <div>
+                                <div className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Root Bridge</div>
+                                <div className="font-mono text-slate-800 dark:text-slate-100 mt-0.5">{inst.root_address || '-'}</div>
+                              </div>
+                              <div>
+                                <div className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Prioridade Root</div>
+                                <div className="font-mono text-slate-800 dark:text-slate-100 mt-0.5">{inst.root_priority ?? '-'}</div>
+                              </div>
+                              <div>
+                                <div className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Bridge ID (local)</div>
+                                <div className="font-mono text-slate-800 dark:text-slate-100 mt-0.5">{inst.bridge_address || '-'}</div>
+                              </div>
+                              <div>
+                                <div className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Porta Raiz</div>
+                                <div className="font-mono text-slate-800 dark:text-slate-100 mt-0.5">{inst.root_port || (inst.is_root_bridge ? '(é a raiz)' : '-')}</div>
+                              </div>
+                            </div>
+
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs">
+                                <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 uppercase tracking-wide text-[10px]">
+                                  <tr>
+                                    <th className="py-2 pr-3 font-semibold">Porta</th>
+                                    <th className="py-2 pr-3 font-semibold">Papel (Role)</th>
+                                    <th className="py-2 pr-3 font-semibold">Estado</th>
+                                    <th className="py-2 pr-3 font-semibold">Custo</th>
+                                    <th className="py-2 font-semibold">Prioridade</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-50 dark:divide-slate-700/40">
+                                  {inst.ports.map((p) => (
+                                    <tr key={p.id}>
+                                      <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-50">{p.interface}</td>
+                                      <td className="py-2 pr-3">
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                            p.role === 'root'
+                                              ? 'bg-amber-100 text-amber-800'
+                                              : p.role === 'designated'
+                                              ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700'
+                                              : p.role === 'alternate' || p.role === 'backup'
+                                              ? 'bg-rose-50 text-rose-700'
+                                              : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                                          }`}
+                                        >
+                                          {p.role}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 pr-3">
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                            p.state === 'forwarding'
+                                              ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700'
+                                              : p.state === 'blocking'
+                                              ? 'bg-rose-50 text-rose-700'
+                                              : 'bg-amber-50 text-amber-700'
+                                          }`}
+                                        >
+                                          {p.state}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 pr-3 font-mono">{p.cost ?? '-'}</td>
+                                      <td className="py-2 font-mono">{p.priority ?? '-'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
 
