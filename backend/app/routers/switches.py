@@ -1,5 +1,4 @@
 import difflib
-from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -7,25 +6,23 @@ from sqlalchemy.orm import Session
 
 from app.applog import log_event
 from app.auth import get_current_user, require_admin
-from app.collectors.config_collector import _diff_counts, _hash_config, capture_switch_config
+from app.analytics.environment import metric_series, short_name, switch_ids_by_name
+from app.collectors.config_collector import capture_switch_config
 from app.collectors.switch_collector import collect_switch_data, fetch_port_detail
 from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import encrypt_secret
 from app.database import get_db
 from app.models import (
     MacEntry,
-    ManualTopology,
-    ManualTopologyEdge,
-    ManualTopologyNode,
     Site,
     StpVlanInstance,
     Switch,
     SwitchConfigSnapshot,
-    SwitchMetric,
     SwitchPort,
     User,
     Vlan,
 )
+from app.demo_data import seed_demo
 from app.schemas import (
     ConfigChangeFeedItemOut,
     ConfigDiffOut,
@@ -174,12 +171,14 @@ def switches_topology(
     ]
     uplink_ports = db.query(SwitchPort).filter(SwitchPort.is_uplink.is_(True)).all()
     sw_map = {sw.id: sw.name for sw in switches}
+    ids_by_name = switch_ids_by_name(switches)
     edges = [
         {
             "source_id": p.switch_id,
             "source_name": sw_map.get(p.switch_id, f"SW-{p.switch_id}"),
             "local_port": p.name,
             "target_device": p.uplink_remote_device or "Uplink Externo",
+            "target_id": ids_by_name.get(short_name(p.uplink_remote_device)) if p.uplink_remote_device else None,
             "remote_port": p.uplink_remote_port or "-",
             "status": p.status,
         }
@@ -270,66 +269,14 @@ def network_insights(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    since = datetime.utcnow() - timedelta(days=days)
-    q = db.query(SwitchMetric).filter(SwitchMetric.recorded_at >= since)
     if switch_id is not None:
-        q = q.filter(SwitchMetric.switch_id == switch_id)
-    rows = q.order_by(SwitchMetric.recorded_at.asc()).all()
-
-    # Short windows bucket by hour so a chart isn't a single flat point when a
-    # switch has only hours or a day of history; longer windows bucket by day.
-    hourly = days <= 2
-    bucket_fmt = "%Y-%m-%d %H:00" if hourly else "%Y-%m-%d"
-
-    buckets: dict[str, dict[str, list[float]]] = {}
-    for r in rows:
-        key = r.recorded_at.strftime(bucket_fmt)
-        if key not in buckets:
-            buckets[key] = {"lat": [], "loss": [], "cpu": []}
-        if r.latency_ms is not None:
-            buckets[key]["lat"].append(r.latency_ms)
-        buckets[key]["loss"].append(r.packet_loss_pct)
-        if r.cpu_pct is not None:
-            buckets[key]["cpu"].append(r.cpu_pct)
-
-    series = []
-    for key, vals in sorted(buckets.items()):
-        avg_lat = round(sum(vals["lat"]) / len(vals["lat"]), 2) if vals["lat"] else 0.0
-        avg_loss = round(sum(vals["loss"]) / len(vals["loss"]), 2) if vals["loss"] else 0.0
-        avg_cpu = round(sum(vals["cpu"]) / len(vals["cpu"]), 1) if vals["cpu"] else None
-        series.append({
-            "date": key,
-            "latency_ms": avg_lat,
-            "packet_loss_pct": avg_loss,
-            "cpu_pct": avg_cpu,
-        })
-
-    all_lat = [r.latency_ms for r in rows if r.latency_ms is not None]
-    all_loss = [r.packet_loss_pct for r in rows]
-    all_cpu = [r.cpu_pct for r in rows if r.cpu_pct is not None]
-
-    latest = rows[-1] if rows else None
-    if switch_id is not None:
-        sw_for_support = db.query(Switch).get(switch_id)
-        has_cpu_support = bool(sw_for_support and get_vendor_profile(sw_for_support.vendor).parse_resource_usage)
+        sw = db.query(Switch).filter(Switch.id == switch_id).first()
+        if not sw:
+            raise HTTPException(status_code=404, detail="Switch não encontrado")
+        has_cpu_support = bool(get_vendor_profile(sw.vendor).parse_resource_usage)
     else:
         has_cpu_support = True
-
-    return {
-        "days": days,
-        "hourly": hourly,
-        "avg_latency_ms": round(sum(all_lat) / len(all_lat), 2) if all_lat else 0.0,
-        "avg_packet_loss_pct": round(sum(all_loss) / len(all_loss), 2) if all_loss else 0.0,
-        "avg_cpu_pct": round(sum(all_cpu) / len(all_cpu), 1) if all_cpu else 0.0,
-        "has_cpu_support": has_cpu_support,
-        "latest": {
-            "latency_ms": latest.latency_ms if latest else None,
-            "packet_loss_pct": latest.packet_loss_pct if latest else None,
-            "cpu_pct": latest.cpu_pct if latest else None,
-            "recorded_at": latest.recorded_at.isoformat() if latest else None,
-        },
-        "series": series,
-    }
+    return {"days": days, "has_cpu_support": has_cpu_support, **metric_series(db, days * 24, switch_id)}
 
 
 @router.get("/config-changes/recent", response_model=list[ConfigChangeFeedItemOut])
@@ -464,144 +411,7 @@ def seed_demo_switches(
     if db.query(Switch).count() > 0:
         return {"message": "Já existem switches cadastrados"}
 
-    sites = {s.name: s.id for s in db.query(Site).all()}
-    demo_specs = [
-        ("SW-HOSP-CORE-01", "10.10.0.1", sites.get("Hospital"), "cisco_ios", "Catalyst 9300-48P", "online"),
-        ("SW-HOSP-ACC-01", "10.10.0.11", sites.get("Hospital"), "cisco_ios", "Catalyst 2960X-24PS", "online"),
-        ("SW-CLIN-ACC-02", "10.20.0.12", sites.get("Clínica X"), "dell_os10", "PowerSwitch N3224P", "online"),
-        ("SW-ADM-DIST-01", "10.30.0.5", sites.get("Sede Adm"), "extreme_exos", "ExtremeXOS X440-G2", "online"),
-    ]
-    created_switches: list[tuple[int, str]] = []
-    for name, ip, site_id, vendor, model, st in demo_specs:
-        sw = Switch(
-            name=name,
-            ip_address=ip,
-            site_id=site_id,
-            vendor=vendor,
-            model=model,
-            protocol="ssh",
-            port=22,
-            username="admin",
-            password=encrypt_secret("demo"),
-            status=st,
-        )
-        db.add(sw)
-        db.flush()
-        created_switches.append((sw.id, sw.name))
-        for i in range(1, 25):
-            is_up = i <= 16 or i == 24
-            is_uplink = i == 24
-            is_voice_port = is_up and not is_uplink and i % 2 != 0
-            is_data_port = is_up and not is_uplink and i % 2 == 0
-            db.add(
-                SwitchPort(
-                    switch_id=sw.id,
-                    name=f"Gi1/0/{i}",
-                    description="Uplink Core" if is_uplink else (f"Estação {i:02d}" if is_up else None),
-                    status="up" if is_up else "down",
-                    port_type="trunk" if is_uplink else "access",
-                    native_vlan=None if is_uplink else (10 if i % 2 == 0 else 20),
-                    speed="a-1000",
-                    duplex="a-full",
-                    is_uplink=is_uplink,
-                    uplink_remote_device="SW-HOSP-CORE-01" if (is_uplink and name != "SW-HOSP-CORE-01") else None,
-                    uplink_remote_port="Te1/1/1" if (is_uplink and name != "SW-HOSP-CORE-01") else None,
-                    connected_device_type="phone" if is_voice_port else ("host" if is_data_port else None),
-                    connected_device_name=(
-                        "Cisco IP Phone 8841" if is_voice_port else (f"PC-{name[-2:]}-{i:02d}" if is_data_port else None)
-                    ),
-                    connected_device_ip=(
-                        f"10.{sw.id}.{'50' if is_voice_port else '60'}.{i}" if (is_voice_port or is_data_port) else None
-                    ),
-                )
-            )
-        db.add(Vlan(switch_id=sw.id, vlan_id=10, name="CORP_DATA", status="active"))
-        db.add(Vlan(switch_id=sw.id, vlan_id=20, name="VOIP_MED", status="active"))
-        db.add(MacEntry(switch_id=sw.id, mac_address=f"0011.2233.{sw.id:02d}01", vlan_id=10, port_name="Gi1/0/2", entry_type="dynamic"))
-
-        # Seed 7 days of ping latency, packet loss, and CPU metrics
-        now = datetime.utcnow()
-        for d in range(6, -1, -1):
-            ts = now - timedelta(days=d)
-            base_lat = 2.4 + (sw.id * 0.7) + ((d % 3) * 0.8)
-            loss = 0.0 if d != 2 else 1.5
-            cpu = 18.0 + (sw.id * 4.5) + ((6 - d) * 1.2)
-            db.add(
-                SwitchMetric(
-                    switch_id=sw.id,
-                    latency_ms=round(base_lat, 2),
-                    packet_loss_pct=loss,
-                    cpu_pct=round(cpu, 1),
-                    recorded_at=ts,
-                )
-            )
-
-        # Seed 7 days of daily config-version history, with one simulated change
-        base_config = (
-            f"! Running configuration for {name}\n"
-            f"hostname {name}\n"
-            "!\n"
-            "vlan 10\n"
-            " name CORP_DATA\n"
-            "vlan 20\n"
-            " name VOIP_MED\n"
-            "!\n"
-            "interface Gi1/0/1\n"
-            " description Uplink Core\n"
-            " switchport mode trunk\n"
-            "!\n"
-            "interface Gi1/0/2\n"
-            " description Estacao 01\n"
-            " switchport access vlan 10\n"
-            "!\n"
-            "ntp server 10.0.0.1\n"
-            "!\n"
-            "end"
-        )
-        changed_config = (
-            base_config.replace(
-                "interface Gi1/0/2\n description Estacao 01\n switchport access vlan 10",
-                "interface Gi1/0/2\n description Estacao 01 - Setor Financeiro\n switchport access vlan 30",
-            ).replace(
-                "vlan 20\n name VOIP_MED\n!",
-                "vlan 20\n name VOIP_MED\nvlan 30\n name FINANCEIRO\n!",
-            )
-        )
-        prev_text = None
-        for d in range(6, -1, -1):
-            snap_date = (now - timedelta(days=d)).date()
-            text = changed_config if d <= 1 else base_config
-            lines_added, lines_removed = _diff_counts(prev_text, text)
-            changed = prev_text is not None and prev_text != text
-            db.add(
-                SwitchConfigSnapshot(
-                    switch_id=sw.id,
-                    snapshot_date=snap_date,
-                    raw_config=text,
-                    config_hash=_hash_config(text),
-                    changed_from_previous=changed,
-                    lines_added=lines_added,
-                    lines_removed=lines_removed,
-                )
-            )
-            prev_text = text
-
-    # Seed one example Manual Topology diagram wired to the demo switches
-    diagram = ManualTopology(name="Topologia Geral (Demo)")
-    db.add(diagram)
-    db.flush()
-    positions = [(50.0, 15.0), (20.0, 60.0), (50.0, 60.0), (80.0, 60.0)]
-    node_ids = []
-    for idx, (sw_id, sw_name) in enumerate(created_switches):
-        x, y = positions[idx % len(positions)]
-        node = ManualTopologyNode(diagram_id=diagram.id, switch_id=sw_id, label=sw_name, icon="switch", x=x, y=y)
-        db.add(node)
-        db.flush()
-        node_ids.append(node.id)
-    for nid in node_ids[1:]:
-        db.add(ManualTopologyEdge(diagram_id=diagram.id, from_node_id=node_ids[0], to_node_id=nid))
-
-    db.commit()
+    seed_demo(db)
     return {"message": "Ambiente de demonstração criado com sucesso"}
 
 
@@ -628,6 +438,9 @@ def update_switch(
     if not sw:
         raise HTTPException(status_code=404, detail="Switch não encontrado")
     updates = payload.model_dump(exclude_unset=True)
+    new_ip = updates.get("ip_address")
+    if new_ip and db.query(Switch).filter(Switch.ip_address == new_ip, Switch.id != switch_id).first():
+        raise HTTPException(status_code=400, detail="Switch com este IP já existe")
     if updates.get("password"):
         updates["password"] = encrypt_secret(updates["password"])
     if updates.get("enable_secret"):

@@ -16,6 +16,7 @@ import {
   Link2,
   Lock,
   LogOut,
+  LayoutDashboard,
   Map,
   MapPin,
   Monitor,
@@ -42,23 +43,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import Dashboard from './Dashboard';
+import InsightsView from './InsightsView';
+import TopologyGraph from './TopologyGraph';
+import { BTN, CARD, PageHeader, StatPill, logLevelClass, severityClass } from './ui';
 
 const API = '/api';
-
-// ---------- Small shared UI helpers ----------
-
-const BTN = {
-  primary:
-    'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm shadow-emerald-600/20 transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none',
-  secondary:
-    'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-semibold border border-emerald-200 dark:border-emerald-500/30 transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none',
-  ghost:
-    'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition disabled:opacity-50 disabled:pointer-events-none',
-  danger:
-    'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:hover:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold border border-rose-200 dark:border-rose-500/30 transition',
-};
-
-const CARD = 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm';
 
 const MANUAL_NODE_ICONS = {
   switch: Server,
@@ -69,86 +59,6 @@ const MANUAL_NODE_ICONS = {
   ap: Wifi,
   generic: Box,
 };
-
-function PageHeader({ title, subtitle, children }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight">{title}</h2>
-        {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
-      </div>
-      {children && <div className="flex items-center gap-2">{children}</div>}
-    </div>
-  );
-}
-
-function StatPill({ label, value, accent = 'text-slate-900 dark:text-slate-50', icon: Icon }) {
-  return (
-    <div className={`${CARD} glass-card glow-ring p-4 relative overflow-hidden`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">{label}</div>
-        {Icon && <Icon className={`w-3.5 h-3.5 flex-shrink-0 ${accent} opacity-70`} />}
-      </div>
-      <div className={`text-2xl font-bold mt-1.5 ${accent}`}>{value}</div>
-    </div>
-  );
-}
-
-// A horizontal ranking bar whose fill length is proportional to `value`/`max`,
-// in the style of a top-consumers / top-ports leaderboard.
-function RankBar({ label, value, max, suffix = '', color = 'bg-emerald-500' }) {
-  const pct = max > 0 ? Math.max(4, Math.round((value / max) * 100)) : 0;
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs">
-        <span className="font-mono text-slate-700 dark:text-slate-200 truncate">{label}</span>
-        <span className="font-mono text-slate-500 dark:text-slate-400 flex-shrink-0 ml-2">
-          {value}
-          {suffix}
-        </span>
-      </div>
-      <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-700/60 overflow-hidden">
-        <div className={`rank-bar-fill h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-}
-
-// A circular "environment health" gauge, 0 (critical) to 100 (healthy).
-function ScoreRing({ score, label }) {
-  const clamped = Math.max(0, Math.min(100, score));
-  const circumference = 2 * Math.PI * 42;
-  const offset = circumference * (1 - clamped / 100);
-  const color = clamped >= 80 ? '#10b981' : clamped >= 50 ? '#f59e0b' : '#f43f5e';
-  return (
-    <div className="flex items-center gap-4">
-      <svg width="96" height="96" viewBox="0 0 96 96" className="flex-shrink-0 -rotate-90">
-        <circle cx="48" cy="48" r="42" fill="none" stroke="currentColor" strokeWidth="8" className="text-slate-100 dark:text-slate-700/60" />
-        <circle
-          cx="48"
-          cy="48"
-          r="42"
-          fill="none"
-          stroke={color}
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          style={{ transition: 'stroke-dashoffset 0.6s cubic-bezier(0.16,1,0.3,1)' }}
-        />
-        <text x="48" y="48" textAnchor="middle" dominantBaseline="middle" transform="rotate(90 48 48)" className="fill-slate-900 dark:fill-slate-50 font-bold" style={{ fontSize: '22px' }}>
-          {clamped}
-        </text>
-      </svg>
-      <div>
-        <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">Postura do Ambiente</div>
-        <div className="text-lg font-bold mt-0.5" style={{ color }}>
-          {label}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function ThemeToggle({ theme, onToggle }) {
   const isDark = theme === 'dark';
@@ -235,9 +145,10 @@ export default function App() {
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   const [tab, setTab] = useState('briefing');
-  const [briefing, setBriefing] = useState(null);
-  const [briefingLoading, setBriefingLoading] = useState(false);
-  const [briefingHours, setBriefingHours] = useState(24);
+  const [overview, setOverview] = useState(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewHours, setOverviewHours] = useState(24);
+  const [tvMode, setTvMode] = useState(false);
   const [sites, setSites] = useState([]);
   const [selectedSiteId, setSelectedSiteId] = useState('all');
   const [switches, setSwitches] = useState([]);
@@ -252,14 +163,13 @@ export default function App() {
   const [showAddSite, setShowAddSite] = useState(false);
 
   const [topology, setTopology] = useState({ nodes: [], edges: [] });
-  const [insights, setInsights] = useState({ avg_latency_ms: 0, avg_packet_loss_pct: 0, avg_cpu_pct: 0, has_cpu_support: true, latest: null, series: [] });
   const [insightsSwitchId, setInsightsSwitchId] = useState('');
-  const [insightsDays, setInsightsDays] = useState(7);
   const [macQuery, setMacQuery] = useState('');
   const [macResults, setMacResults] = useState([]);
   const [syslogs, setSyslogs] = useState([]);
   const [syslogStats, setSyslogStats] = useState(null);
   const [syslogSearch, setSyslogSearch] = useState('');
+  const [syslogSeverity, setSyslogSeverity] = useState('');
 
   const [appLogs, setAppLogs] = useState([]);
   const [appLogsLevel, setAppLogsLevel] = useState('');
@@ -399,20 +309,15 @@ export default function App() {
     if (res.ok) setTopology(await res.json());
   };
 
-  const fetchInsights = async (swId = insightsSwitchId, days = insightsDays) => {
-    const q = swId ? `?days=${days}&switch_id=${swId}` : `?days=${days}`;
-    const res = await authFetch(`${API}/switches/insights${q}`);
-    if (res.ok) setInsights(await res.json());
-  };
-
   const fetchSwitchDetail = async (id) => {
     const res = await authFetch(`${API}/switches/${id}`);
     if (res.ok) setSelectedSwitch(await res.json());
   };
 
-  const fetchSyslogs = async () => {
+  const fetchSyslogs = async (severity = syslogSeverity) => {
     const params = new URLSearchParams();
     if (syslogSearch) params.set('search', syslogSearch);
+    if (severity) params.set('severity', severity);
     const [logsRes, statsRes] = await Promise.all([
       authFetch(`${API}/syslogs?${params.toString()}`),
       authFetch(`${API}/syslogs/stats`),
@@ -466,15 +371,51 @@ export default function App() {
     if (res.ok) setStpOverview(await res.json());
   };
 
-  const fetchBriefing = async (hours = briefingHours) => {
-    setBriefingLoading(true);
+  const fetchOverview = async (hours = overviewHours) => {
+    setOverviewLoading(true);
     try {
-      const res = await authFetch(`${API}/syslogs/briefing?hours=${hours}`);
-      if (res.ok) setBriefing(await res.json());
+      const res = await authFetch(`${API}/insights/overview?hours=${hours}`);
+      if (res.ok) setOverview(await res.json());
     } finally {
-      setBriefingLoading(false);
+      setOverviewLoading(false);
     }
   };
+
+  const openSwitch = async (id) => {
+    setSelectedSiteId('all');
+    setSwitchDetailTab('ports');
+    setTab('switches');
+    await fetchSwitchDetail(id);
+  };
+
+  const openFinding = (finding) => {
+    if (finding.tab === 'switches' && finding.switch_id) {
+      openSwitch(finding.switch_id);
+      return;
+    }
+    if (finding.tab === 'insights') setInsightsSwitchId(String(finding.switch_id));
+    if (finding.tab === 'syslogs') {
+      setSyslogSeverity('4');
+      fetchSyslogs('4');
+    }
+    setTab(finding.tab);
+  };
+
+  const toggleTvMode = () => {
+    if (tvMode) {
+      setTvMode(false);
+      if (document.fullscreenElement) document.exitFullscreen();
+    } else {
+      setTvMode(true);
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    const onChange = () => !document.fullscreenElement && setTvMode(false);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
 
   // ---------- Config versioning ----------
 
@@ -790,13 +731,19 @@ export default function App() {
     fetchSwitches();
     fetchStatusSummary();
     fetchTopology();
-    fetchInsights();
     fetchSyslogs();
     fetchRecentChanges();
     fetchAppLogs();
-    fetchBriefing();
     fetchStpOverview();
   }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    fetchOverview(overviewHours);
+    const timer = setInterval(() => fetchOverview(overviewHours), 60000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, overviewHours]);
 
   useEffect(() => {
     if (!token) return;
@@ -816,6 +763,7 @@ export default function App() {
     if (!token || !pollingActive) return;
     const timer = setInterval(() => {
       fetchStatusSummary();
+      fetchOverview();
     }, 15000);
     return () => clearInterval(timer);
   }, [token, pollingActive]);
@@ -927,6 +875,7 @@ export default function App() {
         closeSwitchModal();
         fetchSwitches();
         fetchStatusSummary();
+        fetchOverview();
         pushToast(`Switch clonado de ${cloneSource.name} com sucesso.`, 'success');
       } else {
         const err = await res.json().catch(() => ({ detail: 'Erro ao clonar switch' }));
@@ -948,6 +897,7 @@ export default function App() {
         closeSwitchModal();
         fetchSwitches();
         fetchStatusSummary();
+        fetchOverview();
         if (selectedSwitch?.id === editingSwitchId) fetchSwitchDetail(editingSwitchId);
         pushToast('Switch atualizado com sucesso.', 'success');
       } else {
@@ -970,6 +920,7 @@ export default function App() {
       closeSwitchModal();
       fetchSwitches();
       fetchStatusSummary();
+      fetchOverview();
       pushToast('Switch cadastrado com sucesso.', 'success');
     } else {
       const err = await res.json().catch(() => ({ detail: 'Erro ao cadastrar switch' }));
@@ -984,6 +935,7 @@ export default function App() {
       if (selectedSwitch?.id === id) setSelectedSwitch(null);
       fetchSwitches();
       fetchStatusSummary();
+      fetchOverview();
       pushToast('Switch removido.', 'success');
     }
   };
@@ -1039,39 +991,16 @@ export default function App() {
     }
   };
 
-  const sevColor = (label) => {
-    if (['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(label)) return 'bg-rose-100 text-rose-700 border-rose-200';
-    if (label === 'WARN') return 'bg-amber-100 text-amber-800 border-amber-200';
-    return 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:border-emerald-500/30';
-  };
-
-  const logLevelColor = (level) => {
-    if (level === 'error') return 'bg-rose-100 text-rose-700 border-rose-200';
-    if (level === 'warning') return 'bg-amber-100 text-amber-800 border-amber-200';
-    return 'bg-sky-100 text-sky-800 border-sky-200 dark:border-sky-500/30';
-  };
-
   const logSourceLabel = (source) => {
     const labels = {
       collector: 'Coleta SSH/Telnet',
       config_capture: 'Captura de Config (manual)',
       config_snapshot: 'Captura de Config (agendada)',
       ping_monitor: 'Monitor de Ping',
+      syslog_correlation: 'Correlação de Syslog',
+      port_live_detail: 'Detalhe de Porta',
     };
     return labels[source] || source;
-  };
-
-  const greeting = () => {
-    const h = new Date().getHours();
-    if (h < 12) return 'Bom dia';
-    if (h < 18) return 'Boa tarde';
-    return 'Boa noite';
-  };
-
-  const severityBadgeClass = (label) => {
-    if (['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(label)) return 'bg-rose-100 text-rose-700 border-rose-200';
-    if (label === 'WARN') return 'bg-amber-100 text-amber-800 border-amber-200';
-    return 'bg-sky-100 text-sky-800 border-sky-200';
   };
 
   if (!token) {
@@ -1138,30 +1067,45 @@ export default function App() {
     );
   }
 
-  const navItems = [
-    { id: 'briefing', label: 'Painel', icon: Sun },
-    { id: 'status', label: 'Status (Polling)', icon: Activity },
-    { id: 'insights', label: 'Network Insights', icon: TrendingUp },
-    { id: 'switches', label: 'Switches', icon: Server },
-    { id: 'topology', label: 'Topologia Automática', icon: GitBranch },
-    { id: 'manual-topology', label: 'Topologia Manual', icon: Map },
-    { id: 'macs', label: 'Busca MAC', icon: Search },
-    { id: 'syslogs', label: 'Syslogs', icon: Terminal },
-    { id: 'app-logs', label: 'Logs da Aplicação', icon: ScrollText },
-    ...(isAdmin ? [{ id: 'users', label: 'Usuários', icon: UserCog }] : []),
+  const navGroups = [
+    {
+      title: 'Monitoramento',
+      items: [
+        { id: 'briefing', label: 'Painel', icon: LayoutDashboard },
+        { id: 'insights', label: 'Desempenho', icon: TrendingUp },
+        { id: 'status', label: 'Status', icon: Activity },
+        { id: 'syslogs', label: 'Syslogs', icon: Terminal },
+      ],
+    },
+    {
+      title: 'Inventário',
+      items: [
+        { id: 'switches', label: 'Switches', icon: Server },
+        { id: 'topology', label: 'Topologia', icon: GitBranch },
+        { id: 'manual-topology', label: 'Topologia manual', icon: Map },
+        { id: 'macs', label: 'Busca de MAC', icon: Search },
+      ],
+    },
+    {
+      title: 'Sistema',
+      items: [
+        { id: 'app-logs', label: 'Logs da aplicação', icon: ScrollText },
+        ...(isAdmin ? [{ id: 'users', label: 'Usuários', icon: UserCog }] : []),
+      ],
+    },
   ];
+  const criticalCount = overview?.findings.filter((f) => f.severity === 'critical').length || 0;
 
   const onlineCount = statusSummary.filter((s) => s.status === 'online').length;
   const totalPorts = statusSummary.reduce((acc, s) => acc + s.total_ports, 0);
   const upPorts = statusSummary.reduce((acc, s) => acc + s.up_ports, 0);
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
-      <div className="fixed top-0 left-0 right-0 h-[3px] accent-bar z-50" />
+    <div className="min-h-screen flex nt-canvas bg-slate-50 dark:bg-slate-950">
       {/* Sidebar */}
-      <aside className="w-64 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col justify-between p-4 shrink-0">
+      <aside className={`${tvMode ? 'hidden' : 'flex'} w-60 h-screen sticky top-0 overflow-y-auto bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 flex-col justify-between p-3 shrink-0`}>
         <div>
-          <div className="flex items-center gap-3 px-2 py-3 mb-6">
+          <div className="flex items-center gap-3 px-2 py-2 mb-5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
               <Network className="w-5 h-5" />
             </div>
@@ -1171,19 +1115,31 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="space-y-1">
-            {navItems.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => setTab(id)}
-                className={`w-full relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-                  tab === id ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700/40 hover:text-slate-800 dark:hover:text-slate-100'
-                }`}
-              >
-                {tab === id && <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-full bg-emerald-500" />}
-                <Icon className={`w-4 h-4 ${tab === id ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`} />
-                {label}
-              </button>
+          <nav className="space-y-5">
+            {navGroups.map((group) => (
+              <div key={group.title}>
+                <div className="px-3 mb-1 text-[11px] font-medium text-slate-400">{group.title}</div>
+                {group.items.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => setTab(id)}
+                    aria-current={tab === id ? 'page' : undefined}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition ${
+                      tab === id
+                        ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 ${tab === id ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
+                    {label}
+                    {id === 'briefing' && criticalCount > 0 && (
+                      <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-semibold flex items-center justify-center" title="Problemas críticos">
+                        {criticalCount}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
         </div>
@@ -1260,7 +1216,8 @@ export default function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 lg:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 p-5 lg:p-7">
+        <div className="max-w-[1680px] mx-auto">
         {tab === 'status' && (
           <div key="status" className="space-y-6 animate-view">
             <PageHeader
@@ -1340,340 +1297,22 @@ export default function App() {
         )}
 
         {tab === 'briefing' && (
-          <div key="briefing" className="space-y-6 animate-view">
-            <PageHeader
-              title={`${greeting()}, ${user?.username || ''}!`}
-              subtitle={`Resumo do ambiente com base nos logs recebidos nas últimas ${briefingHours === 24 ? '24 horas' : `${briefingHours}h`}`}
-            >
-              <div className="flex gap-2">
-                <select
-                  value={briefingHours}
-                  onChange={(e) => {
-                    const h = Number(e.target.value);
-                    setBriefingHours(h);
-                    fetchBriefing(h);
-                  }}
-                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                >
-                  <option value={6}>Últimas 6h</option>
-                  <option value={24}>Últimas 24h</option>
-                  <option value={72}>Últimos 3 dias</option>
-                  <option value={168}>Últimos 7 dias</option>
-                </select>
-                <button onClick={() => fetchBriefing()} disabled={briefingLoading} className={BTN.secondary}>
-                  <RefreshCw className={`w-3.5 h-3.5 ${briefingLoading ? 'animate-spin' : ''}`} />
-                  Atualizar
-                </button>
-              </div>
-            </PageHeader>
-
-            {!briefing ? (
-              <div className={`${CARD} p-8 text-center text-sm text-slate-400 dark:text-slate-500`}>Carregando painel...</div>
-            ) : (
-              <>
-                {(() => {
-                  const penalty = briefing.critical_count * 4 + briefing.findings_count * 8 + briefing.silent_switches.length * 3;
-                  const score = Math.max(0, 100 - penalty);
-                  const label = score >= 80 ? 'Saudável' : score >= 50 ? 'Atenção' : 'Crítica';
-                  return (
-                    <div className={`${CARD} glass-card glow-ring p-5 flex flex-wrap items-center justify-between gap-4`}>
-                      <ScoreRing score={score} label={label} />
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1 min-w-[280px]">
-                        <StatPill label="Mensagens recebidas" value={briefing.total_messages} icon={Terminal} />
-                        <StatPill label="Eventos críticos/erro" value={briefing.critical_count} accent="text-rose-600" icon={AlertTriangle} />
-                        <StatPill label="Possíveis problemas" value={briefing.findings_count} accent="text-amber-600" icon={Link2} />
-                        <StatPill label="Switches silenciosos" value={briefing.silent_switches.length} accent="text-slate-500" icon={Server} />
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {briefing.findings_count === 0 && briefing.critical_count === 0 && (
-                  <div className={`${CARD} p-5 flex items-center gap-3 border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/5`}>
-                    <Sun className="w-6 h-6 text-emerald-600 flex-shrink-0" />
-                    <div className="text-sm text-emerald-800 dark:text-emerald-300">
-                      Ambiente tranquilo: nenhum evento crítico nem padrão suspeito nos logs recebidos no período.
-                    </div>
-                  </div>
-                )}
-
-                {briefing.correlated_events.length > 0 && (
-                  <div className={`${CARD} p-5 space-y-3`}>
-                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
-                      <Link2 className="w-4 h-4 text-amber-600" />
-                      Eventos correlacionados entre switches
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
-                      Vários switches registraram avisos/erros numa mesma janela de tempo — pode indicar uma causa em comum (reinício de um equipamento core, uplink, falha de energia/WAN).
-                    </p>
-                    <div className="space-y-2.5">
-                      {briefing.correlated_events.map((ev, idx) => (
-                        <div key={idx} className="border border-amber-200 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-500/5 rounded-xl p-3 text-xs space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-amber-800 dark:text-amber-300">
-                              {ev.switch_count} switches • {ev.event_count} eventos
-                            </span>
-                            <span className="text-slate-400 dark:text-slate-500">
-                              {new Date(ev.window_start + 'Z').toLocaleString('pt-BR')} – {new Date(ev.window_end + 'Z').toLocaleTimeString('pt-BR')}
-                            </span>
-                          </div>
-                          <div className="text-slate-600 dark:text-slate-300">
-                            Switches envolvidos: {ev.switches.join(', ')}
-                          </div>
-                          <ul className="mt-1 space-y-0.5">
-                            {ev.sample_messages.map((m, i) => (
-                              <li key={i} className="text-slate-500 dark:text-slate-400 font-mono">
-                                <span className="font-semibold">{m.switch_name}:</span> {m.message}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {briefing.flapping_ports.length > 0 && (
-                  <div className={`${CARD} p-5 space-y-3`}>
-                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
-                      <AlertTriangle className="w-4 h-4 text-rose-600" />
-                      Portas com flapping (oscilando up/down)
-                    </div>
-                    <div className="space-y-2">
-                      {briefing.flapping_ports.map((f, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-3 border border-rose-200 dark:border-rose-500/20 bg-rose-50/60 dark:bg-rose-500/5 rounded-xl px-3.5 py-2.5 text-xs">
-                          <div>
-                            <span className="font-semibold text-rose-800 dark:text-rose-300">{f.switch_name}</span>
-                            <span className="text-slate-500 dark:text-slate-400"> • porta {f.interface}</span>
-                          </div>
-                          <span className="font-mono text-rose-700 dark:text-rose-300">{f.occurrences}x</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {briefing.ip_mismatches?.length > 0 && (
-                  <div className={`${CARD} p-5 space-y-3`}>
-                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
-                      <AlertTriangle className="w-4 h-4 text-amber-600" />
-                      Switches enviando syslog de um IP diferente do cadastrado
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Correlacionado pelo nome do switch dentro da mensagem, já que o IP de origem não bate com o IP de gerência cadastrado — pode indicar outra interface/VRF de gerência, um relay de syslog, ou um IP cadastrado desatualizado.
-                    </p>
-                    <div className="space-y-2">
-                      {briefing.ip_mismatches.map((m) => (
-                        <div key={m.switch_id} className="flex items-center justify-between gap-3 border border-amber-200 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-500/5 rounded-xl px-3.5 py-2.5 text-xs">
-                          <div>
-                            <span className="font-semibold text-amber-800 dark:text-amber-300">{m.switch_name}</span>
-                            <span className="text-slate-500 dark:text-slate-400"> • cadastrado: {m.registered_ip}</span>
-                          </div>
-                          <span className="font-mono text-amber-700 dark:text-amber-300">{m.seen_from_ips.join(', ')}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {briefing.silent_switches.length > 0 && (
-                  <div className={`${CARD} p-5 space-y-3`}>
-                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
-                      <Terminal className="w-4 h-4 text-slate-400" />
-                      Switches sem syslog no período
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {briefing.silent_switches.map((s) => (
-                        <span key={s.switch_id} className="text-xs bg-slate-100 dark:bg-slate-700/50 text-slate-600 dark:text-slate-300 px-2.5 py-1 rounded-full">
-                          {s.switch_name}{s.last_seen ? ` (último: ${new Date(s.last_seen + 'Z').toLocaleString('pt-BR')})` : ' (nunca)'}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <div className={`${CARD} p-5 space-y-3`}>
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Switches mais ativos nos logs</div>
-                    <div className="space-y-2.5">
-                      {(() => {
-                        const max = Math.max(...briefing.top_switches.map((s) => s.count), 1);
-                        return briefing.top_switches.map((s) => (
-                          <RankBar
-                            key={s.switch_id ?? 'unknown'}
-                            label={s.switch_name}
-                            value={s.count}
-                            max={max}
-                            color={['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(s.worst_severity_label) ? 'bg-rose-500' : s.worst_severity_label === 'WARN' ? 'bg-amber-500' : 'bg-emerald-500'}
-                          />
-                        ));
-                      })()}
-                      {briefing.top_switches.length === 0 && (
-                        <div className="text-xs text-slate-400 dark:text-slate-500">Sem mensagens no período.</div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className={`${CARD} p-5 space-y-3`}>
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Principais tipos de evento (mnemonic)</div>
-                    <div className="space-y-2.5">
-                      {(() => {
-                        const max = Math.max(...briefing.top_mnemonics.map((m) => m.count), 1);
-                        return briefing.top_mnemonics.map((m) => (
-                          <RankBar key={m.mnemonic} label={m.mnemonic} value={m.count} max={max} color="bg-sky-500" />
-                        ));
-                      })()}
-                      {briefing.top_mnemonics.length === 0 && (
-                        <div className="text-xs text-slate-400 dark:text-slate-500">Sem mensagens classificadas no período.</div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className={`${CARD} p-5 space-y-3`}>
-                  <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Logs críticos mais recentes</div>
-                  <div className="space-y-1.5 max-h-80 overflow-y-auto">
-                    {briefing.headline_events.map((e) => (
-                      <div key={e.id} className="flex items-start gap-3 text-xs py-1.5 border-b border-slate-50 dark:border-slate-700/40 last:border-0">
-                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold flex-shrink-0 ${severityBadgeClass(e.severity_label)}`}>
-                          {e.severity_label}
-                        </span>
-                        <span className="text-slate-400 dark:text-slate-500 flex-shrink-0 font-mono">
-                          {new Date(e.received_at + 'Z').toLocaleTimeString('pt-BR')}
-                        </span>
-                        <span className="font-semibold text-slate-700 dark:text-slate-200 flex-shrink-0">{e.switch_name}</span>
-                        <span className="text-slate-600 dark:text-slate-300">{e.message}</span>
-                      </div>
-                    ))}
-                    {briefing.headline_events.length === 0 && (
-                      <div className="text-xs text-slate-400 dark:text-slate-500">Nenhum evento crítico/aviso no período.</div>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
+          <Dashboard
+            data={overview}
+            username={user?.username || ''}
+            hours={overviewHours}
+            onHours={setOverviewHours}
+            loading={overviewLoading}
+            onRefresh={() => fetchOverview()}
+            tvMode={tvMode}
+            onToggleTv={toggleTvMode}
+            onOpenFinding={openFinding}
+            onOpenSwitch={openSwitch}
+          />
         )}
 
         {tab === 'insights' && (
-          <div key="insights" className="space-y-6 animate-view">
-            <PageHeader
-              title={`Network Insights (Últimos ${insightsDays === 1 ? '24 horas' : `${insightsDays} dias`})`}
-              subtitle="Monitoramento contínuo de Ping (latência/perda) e uso de CPU"
-            >
-              <div className="flex gap-2 flex-wrap">
-                <select
-                  value={insightsDays}
-                  onChange={(e) => {
-                    const d = Number(e.target.value);
-                    setInsightsDays(d);
-                    fetchInsights(insightsSwitchId, d);
-                  }}
-                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                >
-                  <option value={1}>Últimas 24h</option>
-                  <option value={7}>Últimos 7 dias</option>
-                  <option value={30}>Últimos 30 dias</option>
-                </select>
-                <select
-                  value={insightsSwitchId}
-                  onChange={(e) => {
-                    setInsightsSwitchId(e.target.value);
-                    fetchInsights(e.target.value, insightsDays);
-                  }}
-                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                >
-                  <option value="">Todos os Switches</option>
-                  {switches.map((sw) => (
-                    <option key={sw.id} value={sw.id}>
-                      {sw.name} ({sw.ip_address})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </PageHeader>
-
-            {insights.latest?.recorded_at && (
-              <div className={`${CARD} p-3.5 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs`}>
-                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Agora
-                </span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  Latência: <b className="text-slate-900 dark:text-slate-50">{insights.latest.latency_ms != null ? `${insights.latest.latency_ms} ms` : '-'}</b>
-                </span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  Perda: <b className="text-slate-900 dark:text-slate-50">{insights.latest.packet_loss_pct}%</b>
-                </span>
-                {insights.latest.cpu_pct != null && (
-                  <span className="text-slate-600 dark:text-slate-300">
-                    CPU: <b className="text-slate-900 dark:text-slate-50">{insights.latest.cpu_pct}%</b>
-                  </span>
-                )}
-                <span className="text-slate-400 dark:text-slate-500 ml-auto">
-                  Leitura em {new Date(insights.latest.recorded_at + 'Z').toLocaleString('pt-BR')}
-                </span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <StatPill label="Latência Média (Ping)" value={`${insights.avg_latency_ms} ms`} />
-              <StatPill label="Perda de Pacotes Média" value={`${insights.avg_packet_loss_pct}%`} accent="text-amber-600" />
-              <StatPill
-                label="Uso Médio de CPU"
-                value={insights.has_cpu_support ? `${insights.avg_cpu_pct}%` : 'N/D'}
-                accent="text-emerald-600"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {[
-                { key: 'latency_ms', title: 'Latência (ms)', color: '#10b981', unit: 'ms' },
-                { key: 'packet_loss_pct', title: 'Perda de Pacotes (%)', color: '#f59e0b', unit: '%' },
-                { key: 'cpu_pct', title: 'Uso de CPU (%)', color: '#0ea5e9', unit: '%' },
-              ].map((chart) => {
-                const pts = (insights.series || []).filter((p) => chart.key !== 'cpu_pct' || p.cpu_pct != null);
-                const maxVal = Math.max(...pts.map((p) => p[chart.key] || 0), 1);
-                const poly = pts
-                  .map((p, i) => {
-                    const x = pts.length > 1 ? 20 + (i * 260) / (pts.length - 1) : 150;
-                    const y = 110 - ((p[chart.key] || 0) / maxVal) * 85;
-                    return `${x},${y}`;
-                  })
-                  .join(' ');
-                const formatLabel = (date) => (insights.hourly ? date.slice(11, 16) : date.slice(5));
-                const noCpuSupport = chart.key === 'cpu_pct' && !insights.has_cpu_support;
-                return (
-                  <div key={chart.key} className={`${CARD} p-4 space-y-2`}>
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50">{chart.title}</div>
-                    {noCpuSupport ? (
-                      <div className="h-36 flex items-center justify-center text-center text-xs text-slate-400 dark:text-slate-500 px-4">
-                        Coleta de CPU ainda não suportada para o(s) fabricante(s) selecionado(s).
-                      </div>
-                    ) : pts.length > 0 ? (
-                      <svg viewBox="0 0 300 130" className="w-full h-36">
-                        <polyline fill="none" stroke={chart.color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={poly} />
-                        {pts.map((p, i) => {
-                          const x = pts.length > 1 ? 20 + (i * 260) / (pts.length - 1) : 150;
-                          const y = 110 - ((p[chart.key] || 0) / maxVal) * 85;
-                          return (
-                            <g key={p.date}>
-                              <circle cx={x} cy={y} r="4" fill={chart.color} />
-                              <text x={x} y="126" textAnchor="middle" className="fill-slate-500 dark:fill-slate-400 text-[8px]">
-                                {formatLabel(p.date)}
-                              </text>
-                            </g>
-                          );
-                        })}
-                      </svg>
-                    ) : (
-                      <div className="h-36 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">Sem dados no período</div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <InsightsView authFetch={authFetch} switches={switches} switchId={insightsSwitchId} onSwitchId={setInsightsSwitchId} />
         )}
 
         {tab === 'switches' && (
@@ -2233,34 +1872,7 @@ export default function App() {
               subtitle="Mapeamento automático de vizinhos CDP/LLDP: uplinks entre switches e telefones/estações conectados"
             />
 
-            {/* Interactive SVG Topology Graph */}
-            {topology.nodes.length > 0 && (
-              <div className={`${CARD} p-4 overflow-x-auto`}>
-                <svg viewBox="0 0 800 280" className="w-full h-64">
-                  {topology.nodes.map((node, i) => {
-                    const cols = Math.max(topology.nodes.length, 1);
-                    const x = 100 + (i * 600) / Math.max(cols - 1, 1);
-                    const y = i === 0 ? 70 : 210;
-                    const coreX = 100;
-                    const coreY = 70;
-                    return (
-                      <g key={node.id}>
-                        {i > 0 && (
-                          <line x1={x} y1={y} x2={coreX} y2={coreY} stroke="#34d399" strokeWidth="2.5" strokeDasharray="6 4" />
-                        )}
-                        <rect x={x - 75} y={y - 26} width="150" height="52" rx="14" fill="#ecfdf5" stroke="#10b981" strokeWidth="2" />
-                        <text x={x} y={y - 4} textAnchor="middle" className="fill-slate-900 dark:fill-slate-50 text-[11px] font-bold">
-                          {node.name}
-                        </text>
-                        <text x={x} y={y + 13} textAnchor="middle" className="fill-emerald-700 dark:fill-emerald-400 text-[10px] font-mono">
-                          {node.ip_address} • {node.site_name}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-            )}
+            {topology.nodes.length > 0 && <TopologyGraph topology={topology} switches={overview?.switches || []} onOpenSwitch={openSwitch} />}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {topology.nodes.map((node) => {
                 const nodeEdges = topology.edges.filter((e) => e.source_id === node.id);
@@ -2630,7 +2242,19 @@ export default function App() {
                   placeholder="Filtrar mensagens..."
                   className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
                 />
-                <button onClick={fetchSyslogs} className={BTN.secondary}>
+                <select
+                  value={syslogSeverity}
+                  onChange={(e) => {
+                    setSyslogSeverity(e.target.value);
+                    fetchSyslogs(e.target.value);
+                  }}
+                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
+                >
+                  <option value="">Todas as severidades</option>
+                  <option value="3">Erros e críticos</option>
+                  <option value="4">Avisos ou piores</option>
+                </select>
+                <button onClick={() => fetchSyslogs()} className={BTN.secondary}>
                   Atualizar
                 </button>
               </div>
@@ -2656,6 +2280,7 @@ export default function App() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
                   <tr>
+                    <th className="p-3.5 font-semibold">Horário</th>
                     <th className="p-3.5 font-semibold">Severidade</th>
                     <th className="p-3.5 font-semibold">Origem</th>
                     <th className="p-3.5 font-semibold">Mnemonic</th>
@@ -2665,19 +2290,25 @@ export default function App() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
                   {syslogs.map((l) => (
                     <tr key={l.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                      <td className="p-3.5 whitespace-nowrap tabular-nums text-slate-500 dark:text-slate-400">
+                        {new Date(l.received_at + 'Z').toLocaleString('pt-BR')}
+                      </td>
                       <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${sevColor(l.severity_label)}`}>
+                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${severityClass(l.severity_label)}`}>
                           {l.severity_label}
                         </span>
                       </td>
-                      <td className="p-3.5 font-mono text-slate-600 dark:text-slate-300">{l.source_ip}</td>
+                      <td className="p-3.5 whitespace-nowrap">
+                        <div className="font-semibold text-slate-800 dark:text-slate-100">{l.switch_name || 'Não cadastrado'}</div>
+                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{l.source_ip}</div>
+                      </td>
                       <td className="p-3.5 font-mono text-emerald-700 font-semibold">{l.mnemonic || '-'}</td>
                       <td className="p-3.5 text-slate-800 dark:text-slate-100">{l.message}</td>
                     </tr>
                   ))}
                   {syslogs.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
+                      <td colSpan={5} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
                         Nenhum evento de syslog ainda.
                       </td>
                     </tr>
@@ -2730,7 +2361,7 @@ export default function App() {
                   {appLogs.map((l) => (
                     <tr key={l.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
                       <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${logLevelColor(l.level)}`}>
+                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${logLevelClass(l.level)}`}>
                           {l.level === 'error' ? 'ERRO' : l.level === 'warning' ? 'AVISO' : 'INFO'}
                         </span>
                       </td>
@@ -2848,6 +2479,7 @@ export default function App() {
             </div>
           </div>
         )}
+        </div>
       </main>
 
       {/* Modal: Add Site */}

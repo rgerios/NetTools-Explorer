@@ -4,6 +4,7 @@ import logging
 from app.applog import log_event
 from app.collectors.config_collector import capture_switch_config
 from app.database import SessionLocal
+from app.demo_data import is_demo_address
 from app.models import Switch
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ async def config_snapshot_loop(interval_seconds: int = 86400) -> None:
     while True:
         db = SessionLocal()
         try:
-            switch_ids = [s.id for s in db.query(Switch).all()]
+            switch_ids = [s.id for s in db.query(Switch).all() if not is_demo_address(s.ip_address)]
         finally:
             db.close()
 

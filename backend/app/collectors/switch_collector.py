@@ -77,6 +77,9 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
             if switch.enable_secret:
                 conn.enable()
 
+            if switch.vendor.startswith(("cisco", "dell")):
+                switch.hostname = conn.base_prompt or switch.hostname
+
             int_out = conn.send_command(profile.interfaces_status_cmd)
             vlan_out = conn.send_command(profile.vlan_cmd)
             mac_out = conn.send_command(profile.mac_table_cmd)

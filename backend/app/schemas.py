@@ -166,6 +166,7 @@ class SyslogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     switch_id: Optional[int] = None
+    switch_name: Optional[str] = None
     source_ip: str
     facility: Optional[int] = None
     severity: int

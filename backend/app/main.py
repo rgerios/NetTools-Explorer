@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from app.auth import hash_password
 from app.collectors.config_monitor import config_snapshot_loop
@@ -13,7 +14,7 @@ from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.models import Site, User
-from app.routers import auth, logs, manual_topology, sites, switches, syslogs, users
+from app.routers import auth, insights, logs, manual_topology, sites, switches, syslogs, users
 from app.syslog.server import start_syslog_servers
 
 
@@ -41,6 +42,13 @@ def _seed_admin_user(db) -> None:
     print("=" * 60)
 
 
+def _add_missing_columns() -> None:
+    """create_all() never alters existing tables, so columns added to them
+    after a deployment already exists have to be added here."""
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE switch_metrics ADD COLUMN IF NOT EXISTS reachable BOOLEAN"))
+
+
 def _seed_defaults() -> None:
     db = SessionLocal()
     try:
@@ -58,6 +66,7 @@ def _seed_defaults() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns()
     _seed_defaults()
     udp_transport = None
     tcp_server = None
@@ -94,6 +103,7 @@ app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 app.include_router(auth.router)
 app.include_router(sites.router)
 app.include_router(switches.router)
+app.include_router(insights.router)
 app.include_router(syslogs.router)
 app.include_router(manual_topology.router)
 app.include_router(users.router)

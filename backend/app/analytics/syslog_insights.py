@@ -142,7 +142,16 @@ def _detect_correlated_events(rows: list[SyslogMessage], switch_names: dict[int,
 def build_syslog_briefing(db: Session, hours: int = 24) -> dict[str, Any]:
     since = datetime.utcnow() - timedelta(hours=hours)
     rows = (
-        db.query(SyslogMessage)
+        db.query(
+            SyslogMessage.id,
+            SyslogMessage.switch_id,
+            SyslogMessage.source_ip,
+            SyslogMessage.severity,
+            SyslogMessage.severity_label,
+            SyslogMessage.mnemonic,
+            SyslogMessage.message,
+            SyslogMessage.received_at,
+        )
         .filter(SyslogMessage.received_at >= since)
         .order_by(SyslogMessage.received_at.asc())
         .all()

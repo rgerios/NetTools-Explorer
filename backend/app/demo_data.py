@@ -1,0 +1,279 @@
+"""Demo environment: a believable week of data with a few real-world problems in it."""
+
+import math
+import random
+from datetime import datetime, timedelta
+from ipaddress import ip_address, ip_network
+
+from sqlalchemy.orm import Session
+
+from app.collectors.config_collector import _diff_counts, _hash_config
+from app.crypto import encrypt_secret
+from app.models import (
+    MacEntry,
+    ManualTopology,
+    ManualTopologyEdge,
+    ManualTopologyNode,
+    Site,
+    StpPortState,
+    StpVlanInstance,
+    Switch,
+    SwitchConfigSnapshot,
+    SwitchMetric,
+    SwitchPort,
+    SyslogMessage,
+    Vlan,
+)
+from app.syslog.parser import SEVERITY_LABELS
+
+# RFC 5737 documentation range: never a real device, so monitors skip it
+# instead of marking the whole demo offline within a minute.
+_DEMO_NETWORK = ip_network("192.0.2.0/24")
+
+# name, last octet, site, vendor, model, uplink to, base latency, base cpu, active ports
+_SPECS = [
+    ("SW-HOSP-CORE-01", 1, "Hospital", "cisco_ios", "Catalyst 9500-24Y4C", None, 1.1, 34, 18),
+    ("SW-HOSP-DIST-01", 2, "Hospital", "cisco_ios", "Catalyst 9300-48P", "SW-HOSP-CORE-01", 1.6, 27, 20),
+    ("SW-HOSP-ACC-01", 11, "Hospital", "cisco_ios", "Catalyst 2960X-24PS", "SW-HOSP-DIST-01", 2.3, 21, 23),
+    ("SW-HOSP-ACC-02", 12, "Hospital", "cisco_ios", "Catalyst 2960X-24PS", "SW-HOSP-DIST-01", 2.5, 48, 15),
+    ("SW-CLIN-DIST-01", 21, "Clínica X", "dell_os6", "Dell N3024", "SW-HOSP-CORE-01", 6.2, None, 14),
+    ("SW-CLIN-ACC-02", 22, "Clínica X", "dell_os6", "Dell N1524P", "SW-CLIN-DIST-01", 7.0, None, 11),
+    ("SW-ADM-DIST-01", 31, "Sede Adm", "extreme_exos", "ExtremeXOS X440-G2", "SW-HOSP-CORE-01", 9.4, None, 16),
+    ("SW-ADM-ACC-01", 32, "Sede Adm", "extreme_exos", "ExtremeXOS X440-G2", "SW-ADM-DIST-01", 10.1, None, 9),
+]
+_POSITIONS = [(50, 12), (22, 38), (10, 68), (34, 68), (50, 38), (56, 68), (78, 38), (84, 68)]
+
+
+def is_demo_address(ip: str) -> bool:
+    try:
+        return ip_address(ip) in _DEMO_NETWORK
+    except ValueError:
+        return False
+
+
+def _add_ports(db: Session, rng: random.Random, sw: Switch, uplink: str | None, active: int) -> None:
+    for i in range(1, 25):
+        name = f"Gi1/0/{i}"
+        is_uplink = i == 24
+        up = is_uplink or i < active
+        status = "up" if up else "down"
+        speed, duplex = ("a-1000", "a-full") if up else ("auto", "auto")
+        if sw.name == "SW-HOSP-ACC-02" and i == 20:
+            status = "err-disabled"
+        if sw.name == "SW-ADM-ACC-01" and i == 5:
+            speed, duplex = "a-100", "a-half"
+        kind = None
+        if up and not is_uplink:
+            kind = ["phone", "host", "host", None][i % 4]
+        db.add(
+            SwitchPort(
+                switch_id=sw.id,
+                name=name,
+                description="Uplink" if is_uplink else (f"Ponto {i:02d}" if up else None),
+                status=status,
+                port_type="trunk" if is_uplink else "access",
+                native_vlan=None if is_uplink else (20 if kind == "phone" else 10),
+                speed=speed,
+                duplex=duplex,
+                is_uplink=is_uplink,
+                uplink_remote_device=uplink if is_uplink else None,
+                uplink_remote_port=f"Te1/1/{sw.id % 8 + 1}" if is_uplink and uplink else None,
+                connected_device_type=kind,
+                connected_device_name={"phone": "Cisco IP Phone 8841", "host": f"PC-{sw.name[3:7]}-{i:02d}"}.get(kind),
+                connected_device_ip=f"192.0.2.{100 + i}" if kind else None,
+            )
+        )
+        if up and not is_uplink:
+            hub = sw.name == "SW-CLIN-ACC-02" and i == 7
+            for _ in range(9 if hub else 1):
+                mac = f"{rng.getrandbits(48):012x}"
+                db.add(
+                    MacEntry(
+                        switch_id=sw.id,
+                        mac_address=f"{mac[:4]}.{mac[4:8]}.{mac[8:]}",
+                        vlan_id=20 if kind == "phone" else 10,
+                        port_name=name,
+                        entry_type="dynamic",
+                    )
+                )
+
+
+def _add_metrics(db: Session, rng: random.Random, sw: Switch, base_lat: float, base_cpu: float | None, now: datetime) -> None:
+    rows = []
+    for step in range(7 * 24 * 6, -1, -1):
+        ts = now - timedelta(minutes=10 * step)
+        hours_ago = step / 6
+        # Peaks mid-afternoon in Brazil (UTC-3), quiet overnight.
+        load = max(0.0, math.sin((ts.hour + ts.minute / 60 - 11) / 12 * math.pi))
+        latency = base_lat * (1 + 0.5 * load) + rng.gauss(0, base_lat * 0.06)
+        cpu = base_cpu + 22 * load + rng.gauss(0, 2.5) if base_cpu else None
+        loss = 33.3 if rng.random() < 0.004 else 0.0
+        up = True
+        if sw.name == "SW-CLIN-ACC-02" and 9.0 <= hours_ago <= 10.5:
+            up = False
+        if sw.name == "SW-ADM-DIST-01" and hours_ago < 1.5:
+            latency *= 3.4
+        if sw.name == "SW-HOSP-ACC-02" and hours_ago < 3 and cpu:
+            cpu = 84 + rng.gauss(0, 3)
+        rows.append(
+            SwitchMetric(
+                switch_id=sw.id,
+                latency_ms=round(max(latency, 0.2), 2) if up else None,
+                packet_loss_pct=loss if up else 100.0,
+                cpu_pct=round(min(max(cpu, 1), 99), 1) if up and cpu else None,
+                reachable=up,
+                recorded_at=ts,
+            )
+        )
+    db.add_all(rows)
+
+
+def _add_syslogs(db: Session, rng: random.Random, by_name: dict[str, Switch], now: datetime) -> None:
+    def log(sw: Switch, when: datetime, severity: int, mnemonic: str, message: str) -> None:
+        db.add(
+            SyslogMessage(
+                switch_id=sw.id,
+                source_ip=sw.ip_address,
+                facility=23,
+                severity=severity,
+                severity_label=SEVERITY_LABELS[severity],
+                mnemonic=mnemonic,
+                message=message,
+                raw_message=f"<{184 + severity}>{sw.name}: %{mnemonic}: {message}",
+                timestamp=when,
+                received_at=when,
+            )
+        )
+
+    routine = [
+        (6, "SYS-6-LOGGINGHOST_STARTSTOP", "Logging to host started"),
+        (5, "SYS-5-CONFIG_I", "Configured from console by admin on vty0"),
+        (6, "SEC_LOGIN-6-LOGIN_SUCCESS", "Login Success [user: admin]"),
+        (5, "LINEPROTO-5-UPDOWN", "Line protocol on Interface GigabitEthernet1/0/{p}, changed state to up"),
+        (6, "ILPOWER-6-POWER_GRANTED", "Interface Gi1/0/{p}: Power granted"),
+        (4, "CDP-4-NATIVE_VLAN_MISMATCH", "Native VLAN mismatch discovered on GigabitEthernet1/0/{p}"),
+    ]
+    for sw in by_name.values():
+        for _ in range(130):
+            when = now - timedelta(minutes=rng.uniform(5, 7 * 24 * 60))
+            sev, mnem, msg = rng.choices(routine, weights=[2, 2, 5, 6, 4, 0.4])[0]
+            log(sw, when, sev, mnem, msg.format(p=rng.randint(1, 23)))
+
+    flapping = by_name["SW-HOSP-ACC-01"]
+    for i in range(12):
+        log(flapping, now - timedelta(minutes=200 - i * 6), 3, "LINK-3-UPDOWN",
+            f"Interface GigabitEthernet1/0/8, changed state to {'down' if i % 2 == 0 else 'up'}")
+
+    outage = now - timedelta(hours=10.5)
+    log(by_name["SW-CLIN-DIST-01"], outage, 3, "LINK-3-UPDOWN", "Interface Gi1/0/3, changed state to down")
+    log(by_name["SW-CLIN-DIST-01"], outage + timedelta(seconds=4), 4, "SPANTREE-4-TOPOCHANGE", "Topology change detected on VLAN 10")
+    log(by_name["SW-HOSP-CORE-01"], outage + timedelta(seconds=9), 4, "SPANTREE-4-TOPOCHANGE", "Topology change detected on VLAN 10")
+    log(by_name["SW-ADM-DIST-01"], outage + timedelta(seconds=15), 4, "SPANTREE-4-TOPOCHANGE", "Topology change detected on VLAN 10")
+
+    disabled = by_name["SW-HOSP-ACC-02"]
+    log(disabled, now - timedelta(hours=3), 4, "PM-4-ERR_DISABLE", "bpduguard error detected on Gi1/0/20, putting Gi1/0/20 in err-disable state")
+    for i in range(9):
+        log(disabled, now - timedelta(minutes=170 - i * 17), 4, "SW_MATM-4-MACFLAP_NOTIF",
+            "Host 0011.2233.4455 in vlan 10 is flapping between port Gi1/0/20 and port Gi1/0/24")
+
+
+def _add_configs(db: Session, sw: Switch, now: datetime) -> None:
+    base = (
+        f"! Running configuration for {sw.name}\nhostname {sw.name}\n!\nvlan 10\n name CORP_DATA\nvlan 20\n name VOIP_MED\n!\n"
+        "interface Gi1/0/2\n description Estacao 02\n switchport access vlan 10\n spanning-tree bpduguard enable\n!\nntp server 192.0.2.250\n!\nend"
+    )
+    changed = base.replace("vlan 20\n name VOIP_MED\n", "vlan 20\n name VOIP_MED\nvlan 30\n name FINANCEIRO\n").replace(
+        "Estacao 02\n switchport access vlan 10", "Financeiro 02\n switchport access vlan 30"
+    )
+    change_day = {"SW-HOSP-ACC-02": 0, "SW-HOSP-CORE-01": 3}.get(sw.name)
+    previous = None
+    for d in range(6, -1, -1):
+        text = changed if change_day is not None and d <= change_day else base
+        added, removed = _diff_counts(previous, text)
+        when = now - timedelta(days=d)
+        db.add(
+            SwitchConfigSnapshot(
+                switch_id=sw.id,
+                snapshot_date=when.date(),
+                raw_config=text,
+                config_hash=_hash_config(text),
+                changed_from_previous=previous is not None and previous != text,
+                lines_added=added,
+                lines_removed=removed,
+                created_at=when,
+            )
+        )
+        previous = text
+
+
+def _add_stp(db: Session, sw: Switch, uplink: str | None) -> None:
+    for vlan in (10, 20):
+        is_root = uplink is None
+        inst = StpVlanInstance(
+            switch_id=sw.id,
+            vlan_id=vlan,
+            is_root_bridge=is_root,
+            root_priority=32768 + vlan,
+            root_address="0011.aaaa.0001",
+            bridge_priority=32768 + vlan,
+            bridge_address=f"0011.aaaa.{sw.id:04d}",
+            root_port=None if is_root else "Gi1/0/24",
+        )
+        inst.ports = [
+            StpPortState(
+                interface=f"Gi1/0/{p}",
+                role="root" if p == 24 and not is_root else "designated",
+                state="forwarding",
+                cost=4,
+                priority=128,
+            )
+            for p in (1, 2, 24)
+        ]
+        db.add(inst)
+
+
+def seed_demo(db: Session) -> None:
+    rng = random.Random(42)
+    now = datetime.utcnow()
+    sites = {s.name: s.id for s in db.query(Site).all()}
+    by_name: dict[str, Switch] = {}
+
+    for name, octet, site, vendor, model, uplink, latency, cpu, active in _SPECS:
+        sw = Switch(
+            name=name,
+            hostname=name,
+            ip_address=f"192.0.2.{octet}",
+            site_id=sites.get(site),
+            vendor=vendor,
+            model=model,
+            username="admin",
+            password=encrypt_secret("demo"),
+            status="online",
+            last_collected_at=now - timedelta(days=12 if name == "SW-ADM-ACC-01" else 0, hours=2),
+        )
+        db.add(sw)
+        db.flush()
+        by_name[name] = sw
+        _add_ports(db, rng, sw, uplink, active)
+        db.add(Vlan(switch_id=sw.id, vlan_id=10, name="CORP_DATA", status="active"))
+        db.add(Vlan(switch_id=sw.id, vlan_id=20, name="VOZ" if site == "Sede Adm" else "VOIP_MED", status="active"))
+        _add_metrics(db, rng, sw, latency, cpu, now)
+        _add_configs(db, sw, now)
+        if vendor == "cisco_ios":
+            _add_stp(db, sw, uplink)
+
+    _add_syslogs(db, rng, by_name, now)
+
+    diagram = ManualTopology(name="Topologia Geral (Demo)")
+    db.add(diagram)
+    db.flush()
+    nodes: dict[str, int] = {}
+    for spec, (x, y) in zip(_SPECS, _POSITIONS):
+        node = ManualTopologyNode(diagram_id=diagram.id, switch_id=by_name[spec[0]].id, label=spec[0], icon="switch", x=x, y=y)
+        db.add(node)
+        db.flush()
+        nodes[spec[0]] = node.id
+    for spec in _SPECS:
+        if spec[5]:
+            db.add(ManualTopologyEdge(diagram_id=diagram.id, from_node_id=nodes[spec[5]], to_node_id=nodes[spec[0]]))
+    db.commit()

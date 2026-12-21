@@ -4,23 +4,14 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.analytics.syslog_insights import build_syslog_briefing
 from app.auth import get_current_user, require_admin
 from app.database import get_db
 from app.models import Switch, SyslogMessage, User
 from app.schemas import SyslogOut, SyslogStatsOut
+from app.syslog.correlate import match_switch_by_hostname
 from app.syslog.parser import parse_syslog_line
 
 router = APIRouter(prefix="/api/syslogs", tags=["syslogs"])
-
-
-@router.get("/briefing")
-def syslog_briefing(
-    hours: int = Query(24, ge=1, le=168),
-    db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
-):
-    return build_syslog_briefing(db, hours=hours)
 
 
 @router.get("", response_model=list[SyslogOut])
@@ -95,14 +86,16 @@ async def upload_syslog_file(
     content = await file.read()
     lines = content.decode("utf-8", errors="replace").splitlines()
     sw = db.query(Switch).filter(Switch.ip_address == source_ip).first()
+    switches = db.query(Switch).all()
     inserted = 0
     for line in lines:
         if not line.strip():
             continue
         parsed = parse_syslog_line(line, source_ip=source_ip)
+        line_switch = sw or match_switch_by_hostname(switches, line)
         db.add(
             SyslogMessage(
-                switch_id=sw.id if sw else None,
+                switch_id=line_switch.id if line_switch else None,
                 source_type="file",
                 **parsed,
             )

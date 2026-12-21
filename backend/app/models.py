@@ -68,6 +68,8 @@ class SwitchMetric(Base):
     switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
     latency_ms: Mapped[Optional[float]] = mapped_column(nullable=True)
     packet_loss_pct: Mapped[float] = mapped_column(default=0.0)
+    # Answered ICMP or its management port. NULL on samples older than this column.
+    reachable: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     cpu_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
 
@@ -173,7 +175,11 @@ class SyslogMessage(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
     source_type: Mapped[str] = mapped_column(String(16), default="udp")  # udp | tcp | file
 
-    switch: Mapped[Optional["Switch"]] = relationship(back_populates="syslogs")
+    switch: Mapped[Optional["Switch"]] = relationship(back_populates="syslogs", lazy="joined")
+
+    @property
+    def switch_name(self) -> Optional[str]:
+        return self.switch.name if self.switch else None
 
 
 class SwitchConfigSnapshot(Base):

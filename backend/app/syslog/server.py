@@ -1,29 +1,31 @@
 import asyncio
 import logging
-import re
+import time
 from typing import Optional
 
 from app.applog import log_event
 from app.database import SessionLocal
 from app.models import Switch, SyslogMessage
+from app.syslog.correlate import match_switch_by_hostname
 from app.syslog.parser import parse_syslog_line
 
 logger = logging.getLogger(__name__)
 
 
-def _match_switch_by_hostname(db, raw: str) -> Optional[Switch]:
-    """Fallback correlation when the sending IP doesn't match any registered
-    switch's management IP — common when a device logs from a different
-    interface/VRF than the one used to manage it, or sits behind a relay/NAT.
-    Looks for the switch's own name (operators generally name it after the
-    device's real hostname) or its collected hostname as a whole word
-    anywhere in the raw line, which is where most vendors place it."""
-    for sw in db.query(Switch).all():
-        candidates = [sw.name] + ([sw.hostname] if sw.hostname else [])
-        for candidate in candidates:
-            if candidate and re.search(rf"\b{re.escape(candidate)}\b", raw, re.IGNORECASE):
-                return sw
-    return None
+# One notice per (switch, source IP) per hour; a chatty switch would otherwise
+# write an app log entry for every single message.
+_NOTICE_INTERVAL_SECONDS = 3600
+_last_notice: dict[tuple[int, str], float] = {}
+
+
+def _should_notify(switch_id: int, source_ip: str) -> bool:
+    now = time.monotonic()
+    key = (switch_id, source_ip)
+    last = _last_notice.get(key)
+    if last is not None and now - last < _NOTICE_INTERVAL_SECONDS:
+        return False
+    _last_notice[key] = now
+    return True
 
 
 def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
@@ -37,7 +39,7 @@ def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
         sw = db.query(Switch).filter(Switch.ip_address == source_ip).first()
         matched_by_hostname = False
         if not sw:
-            sw = _match_switch_by_hostname(db, raw)
+            sw = match_switch_by_hostname(db.query(Switch).all(), raw)
             matched_by_hostname = sw is not None
         msg = SyslogMessage(
             switch_id=sw.id if sw else None,
@@ -46,7 +48,7 @@ def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
         )
         db.add(msg)
         db.commit()
-        if matched_by_hostname:
+        if matched_by_hostname and _should_notify(sw.id, source_ip):
             log_event(
                 level="info",
                 source="syslog_correlation",

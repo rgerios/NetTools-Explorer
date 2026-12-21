@@ -6,6 +6,7 @@ from typing import Optional
 from app.applog import log_event
 from app.collectors.switch_collector import fetch_resource_usage
 from app.database import SessionLocal
+from app.demo_data import is_demo_address
 from app.models import Switch, SwitchMetric
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,7 @@ def _store_ping_result(
                 switch_id=switch_id,
                 latency_ms=latency,
                 packet_loss_pct=loss,
+                reachable=loss < 100.0 or reachable_via_tcp,
                 cpu_pct=cpu_pct,
             )
         )
@@ -127,7 +129,7 @@ async def ping_monitor_loop(interval_seconds: int = 60) -> None:
     while True:
         try:
             db = SessionLocal()
-            switches = db.query(Switch).all()
+            switches = [sw for sw in db.query(Switch).all() if not is_demo_address(sw.ip_address)]
             db.close()
 
             _cpu_sample_cycle += 1

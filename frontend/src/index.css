@@ -52,40 +52,198 @@ html.dark {
   color-scheme: dark;
 }
 
-.accent-bar {
-  background: linear-gradient(90deg, #10b981, #06b6d4, #6366f1, #f59e0b);
+/* Deeper navy surfaces and readable secondary text for the dark theme. */
+.dark {
+  --color-slate-950: #080d18;
+  --color-slate-900: #0c1322;
+  --color-slate-800: #111a2c;
+  --color-slate-700: #22304a;
+  --color-slate-600: #34455f;
+  --color-slate-500: #8593ab;
+  --color-slate-400: #94a3b8;
+  --color-emerald-700: #34d399;
 }
 
-.glass-card {
-  position: relative;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.92), rgba(248, 250, 252, 0.75));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+:root {
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-good: #0fa87a;
+  --viz-warning: #f2a600;
+  --viz-critical: #dc3545;
+  --viz-neutral: #94a3b8;
+  --viz-empty: #e6ebf2;
 }
 
-.dark .glass-card {
-  background: linear-gradient(165deg, rgba(30, 41, 59, 0.75), rgba(15, 23, 42, 0.55));
+.dark {
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
+  --viz-good: #12b886;
+  --viz-warning: #e0a10b;
+  --viz-critical: #ef5361;
+  --viz-neutral: #64748b;
+  --viz-empty: #1e2b43;
 }
 
-.glow-ring::before {
-  content: '';
+body {
+  color: #0f172a;
+}
+
+.dark body {
+  color: #e2e8f0;
+  background: #080d18;
+}
+
+::placeholder {
+  color: #8593ab;
+  opacity: 1;
+}
+
+.nt-card {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+}
+
+.dark .nt-card {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 120px);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+.nt-hero {
+  background-image: radial-gradient(700px 260px at 0% 0%, rgb(16 185 129 / 0.1), transparent);
+}
+
+.dark .nt-hero {
+  background-image: radial-gradient(800px 320px at 0% 0%, rgb(16 185 129 / 0.13), transparent);
+}
+
+.viz-grid {
+  stroke: var(--viz-empty);
+}
+
+.viz-axis {
+  fill: #7b8aa3;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-axis-html {
+  color: #7b8aa3;
+  font-size: 10.5px;
+}
+
+.viz-crosshair {
+  stroke: #7b8aa3;
+  stroke-dasharray: 3 3;
+}
+
+.viz-ring {
+  stroke: var(--color-white);
+  stroke-width: 2;
+}
+
+.dark .viz-ring {
+  stroke: #111a2c;
+}
+
+.viz-hit {
+  fill: transparent;
+}
+
+.viz-hover {
+  fill: rgb(148 163 184 / 0.14);
+}
+
+.viz-tooltip {
   position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(135deg, var(--glow-from, rgba(16, 185, 129, 0.35)), transparent 60%);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+  top: 8px;
+  z-index: 20;
   pointer-events: none;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 11px;
+  line-height: 1.7;
+  background: #fff;
+  border: 1px solid #dbe2ec;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.14);
 }
 
-@keyframes rankBarFill {
-  from {
-    width: 0%;
+.dark .viz-tooltip {
+  background: #18243a;
+  border-color: #34455f;
+}
+
+.viz-tooltip-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gauge-arc {
+  transition: stroke-dasharray 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.topo-link {
+  stroke: #9fb0c8;
+}
+
+.dark .topo-link {
+  stroke: #41557a;
+}
+
+.topo-link-cut {
+  stroke: var(--viz-critical);
+  stroke-dasharray: 5 5;
+}
+
+.topo-node {
+  cursor: pointer;
+}
+
+.topo-node rect {
+  fill: #fff;
+  stroke: #cbd5e1;
+  transition: stroke 0.15s;
+}
+
+.dark .topo-node rect {
+  fill: #18243a;
+  stroke: #34455f;
+}
+
+.topo-node:hover rect,
+.topo-node:focus-visible rect {
+  stroke: #10b981;
+}
+
+.topo-node:focus {
+  outline: none;
+}
+
+.topo-node.topo-failed rect {
+  stroke: var(--viz-critical);
+  stroke-width: 2;
+}
+
+.topo-node.topo-isolated {
+  opacity: 0.55;
+}
+
+.topo-title {
+  fill: currentColor;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.topo-sub {
+  fill: #7b8aa3;
+  font-size: 10.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
   }
-}
-
-.rank-bar-fill {
-  animation: rankBarFill 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
