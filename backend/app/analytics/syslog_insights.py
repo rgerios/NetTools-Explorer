@@ -62,6 +62,36 @@ def _detect_flapping_ports(rows: list[SyslogMessage], switch_names: dict[int, st
     return flapping[:10]
 
 
+def _detect_ip_mismatches(rows: list[SyslogMessage], switches: list[Switch]) -> list[dict[str, Any]]:
+    """Flag a switch whose syslog is arriving from an IP other than the one
+    registered for it (it was still linked, by hostname/name fallback). This
+    usually means the device logs from a different interface/VRF than the one
+    used to manage it, sits behind a relay/NAT, or its registered IP is
+    simply stale — all worth a quick look during troubleshooting."""
+    switches_by_id = {sw.id: sw for sw in switches}
+    ips_by_switch: dict[int, set[str]] = defaultdict(set)
+    for r in rows:
+        if r.switch_id is not None:
+            ips_by_switch[r.switch_id].add(r.source_ip)
+
+    mismatches = []
+    for switch_id, ips in ips_by_switch.items():
+        sw = switches_by_id.get(switch_id)
+        if not sw:
+            continue
+        unexpected = sorted(ips - {sw.ip_address})
+        if unexpected:
+            mismatches.append(
+                {
+                    "switch_id": switch_id,
+                    "switch_name": sw.name,
+                    "registered_ip": sw.ip_address,
+                    "seen_from_ips": unexpected,
+                }
+            )
+    return mismatches
+
+
 def _detect_correlated_events(rows: list[SyslogMessage], switch_names: dict[int, str]) -> list[dict[str, Any]]:
     """Group warning-or-worse events into fixed time windows; a window touching
     several distinct switches at once usually points to a shared root cause
@@ -152,6 +182,7 @@ def build_syslog_briefing(db: Session, hours: int = 24) -> dict[str, Any]:
 
     flapping_ports = _detect_flapping_ports(rows, switch_names)
     correlated_events = _detect_correlated_events(rows, switch_names)
+    ip_mismatches = _detect_ip_mismatches(rows, switches)
 
     last_seen_by_switch = (
         db.query(SyslogMessage.switch_id, func.max(SyslogMessage.received_at))
@@ -182,7 +213,7 @@ def build_syslog_briefing(db: Session, hours: int = 24) -> dict[str, Any]:
         for r in sorted([r for r in rows if r.severity <= 4], key=lambda r: r.received_at, reverse=True)[:15]
     ]
 
-    findings_count = len(flapping_ports) + len(correlated_events)
+    findings_count = len(flapping_ports) + len(correlated_events) + len(ip_mismatches)
 
     return {
         "hours": hours,
@@ -195,6 +226,7 @@ def build_syslog_briefing(db: Session, hours: int = 24) -> dict[str, Any]:
         "top_mnemonics": top_mnemonics,
         "flapping_ports": flapping_ports,
         "correlated_events": correlated_events,
+        "ip_mismatches": ip_mismatches,
         "silent_switches": silent_switches,
         "headline_events": headline_events,
     }

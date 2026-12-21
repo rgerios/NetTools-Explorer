@@ -31,6 +31,7 @@ from app.schemas import (
     ConfigDiffOut,
     ConfigSnapshotDetailOut,
     ConfigSnapshotOut,
+    SwitchCloneRequest,
     SwitchCreate,
     SwitchDetailOut,
     SwitchOut,
@@ -70,6 +71,43 @@ def create_switch(
     db.commit()
     db.refresh(sw)
     return sw
+
+
+@router.post("/{switch_id}/clone", response_model=SwitchOut, status_code=201)
+def clone_switch(
+    switch_id: int,
+    payload: SwitchCloneRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Duplicate every field of an existing switch (vendor, protocol, port,
+    credentials, model, image) except name/IP/site, which the caller sets.
+    Lets the operator add a near-identical switch (same credentials, same
+    model) without retyping the password each time — useful since most
+    environments have many switches sharing one admin login."""
+    source = db.query(Switch).filter(Switch.id == switch_id).first()
+    if not source:
+        raise HTTPException(status_code=404, detail="Switch não encontrado")
+    if db.query(Switch).filter(Switch.ip_address == payload.ip_address).first():
+        raise HTTPException(status_code=400, detail="Switch com este IP já existe")
+
+    clone = Switch(
+        name=payload.name,
+        ip_address=payload.ip_address,
+        site_id=payload.site_id if payload.site_id is not None else source.site_id,
+        vendor=source.vendor,
+        protocol=source.protocol,
+        port=source.port,
+        username=source.username,
+        password=source.password,
+        enable_secret=source.enable_secret,
+        model=source.model,
+        image_url=source.image_url,
+    )
+    db.add(clone)
+    db.commit()
+    db.refresh(clone)
+    return clone
 
 
 @router.get("/status/summary")

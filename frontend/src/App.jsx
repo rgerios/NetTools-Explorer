@@ -32,6 +32,8 @@ import {
   Sun,
   Terminal,
   Trash2,
+  Pencil,
+  Copy,
   TrendingUp,
   Upload,
   User as UserIcon,
@@ -323,6 +325,9 @@ export default function App() {
     enable_secret: '',
   });
   const [siteForm, setSiteForm] = useState({ name: '', description: '', color: '#10b981' });
+  const [switchModalMode, setSwitchModalMode] = useState('create'); // create | edit | clone
+  const [editingSwitchId, setEditingSwitchId] = useState(null);
+  const [cloneSource, setCloneSource] = useState(null);
 
   const isAdmin = user?.role === 'admin';
 
@@ -847,8 +852,111 @@ export default function App() {
     }
   };
 
+  const blankSwitchForm = {
+    name: '',
+    ip_address: '',
+    site_id: '',
+    vendor: 'cisco_ios',
+    model: '',
+    image_url: '',
+    protocol: 'ssh',
+    port: 22,
+    username: '',
+    password: '',
+    enable_secret: '',
+  };
+
+  const openAddSwitch = () => {
+    setSwitchModalMode('create');
+    setEditingSwitchId(null);
+    setCloneSource(null);
+    setForm(blankSwitchForm);
+    setShowAddSwitch(true);
+  };
+
+  const openEditSwitch = (sw) => {
+    setSwitchModalMode('edit');
+    setEditingSwitchId(sw.id);
+    setCloneSource(null);
+    setForm({
+      name: sw.name,
+      ip_address: sw.ip_address,
+      site_id: sw.site_id ?? '',
+      vendor: sw.vendor,
+      model: sw.model || '',
+      image_url: sw.image_url || '',
+      protocol: sw.protocol,
+      port: sw.port,
+      username: sw.username,
+      password: '',
+      enable_secret: '',
+    });
+    setShowAddSwitch(true);
+  };
+
+  const openCloneSwitch = (sw) => {
+    setSwitchModalMode('clone');
+    setEditingSwitchId(null);
+    setCloneSource(sw);
+    setForm({ ...blankSwitchForm, site_id: sw.site_id ?? '' });
+    setShowAddSwitch(true);
+  };
+
+  const closeSwitchModal = () => {
+    setShowAddSwitch(false);
+    setSwitchModalMode('create');
+    setEditingSwitchId(null);
+    setCloneSource(null);
+    setForm(blankSwitchForm);
+  };
+
   const handleAddSwitch = async (e) => {
     e.preventDefault();
+
+    if (switchModalMode === 'clone' && cloneSource) {
+      const res = await authFetch(`${API}/switches/${cloneSource.id}/clone`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: form.name,
+          ip_address: form.ip_address,
+          site_id: form.site_id ? Number(form.site_id) : null,
+        }),
+      });
+      if (res.ok) {
+        closeSwitchModal();
+        fetchSwitches();
+        fetchStatusSummary();
+        pushToast(`Switch clonado de ${cloneSource.name} com sucesso.`, 'success');
+      } else {
+        const err = await res.json().catch(() => ({ detail: 'Erro ao clonar switch' }));
+        pushToast(err.detail || 'Erro ao clonar switch', 'error');
+      }
+      return;
+    }
+
+    if (switchModalMode === 'edit' && editingSwitchId) {
+      const payload = { ...form, site_id: form.site_id ? Number(form.site_id) : null };
+      if (!payload.password) delete payload.password;
+      if (!payload.enable_secret) delete payload.enable_secret;
+      const res = await authFetch(`${API}/switches/${editingSwitchId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        closeSwitchModal();
+        fetchSwitches();
+        fetchStatusSummary();
+        if (selectedSwitch?.id === editingSwitchId) fetchSwitchDetail(editingSwitchId);
+        pushToast('Switch atualizado com sucesso.', 'success');
+      } else {
+        const err = await res.json().catch(() => ({ detail: 'Erro ao atualizar switch' }));
+        pushToast(err.detail || 'Erro ao atualizar switch', 'error');
+      }
+      return;
+    }
+
     const payload = {
       ...form,
       site_id: form.site_id ? Number(form.site_id) : null,
@@ -859,18 +967,7 @@ export default function App() {
       body: JSON.stringify(payload),
     });
     if (res.ok) {
-      setShowAddSwitch(false);
-      setForm({
-        name: '',
-        ip_address: '',
-        site_id: '',
-        vendor: 'cisco_ios',
-        protocol: 'ssh',
-        port: 22,
-        username: '',
-        password: '',
-        enable_secret: '',
-      });
+      closeSwitchModal();
       fetchSwitches();
       fetchStatusSummary();
       pushToast('Switch cadastrado com sucesso.', 'success');
@@ -1356,6 +1453,29 @@ export default function App() {
                   </div>
                 )}
 
+                {briefing.ip_mismatches?.length > 0 && (
+                  <div className={`${CARD} p-5 space-y-3`}>
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      Switches enviando syslog de um IP diferente do cadastrado
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Correlacionado pelo nome do switch dentro da mensagem, já que o IP de origem não bate com o IP de gerência cadastrado — pode indicar outra interface/VRF de gerência, um relay de syslog, ou um IP cadastrado desatualizado.
+                    </p>
+                    <div className="space-y-2">
+                      {briefing.ip_mismatches.map((m) => (
+                        <div key={m.switch_id} className="flex items-center justify-between gap-3 border border-amber-200 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-500/5 rounded-xl px-3.5 py-2.5 text-xs">
+                          <div>
+                            <span className="font-semibold text-amber-800 dark:text-amber-300">{m.switch_name}</span>
+                            <span className="text-slate-500 dark:text-slate-400"> • cadastrado: {m.registered_ip}</span>
+                          </div>
+                          <span className="font-mono text-amber-700 dark:text-amber-300">{m.seen_from_ips.join(', ')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {briefing.silent_switches.length > 0 && (
                   <div className={`${CARD} p-5 space-y-3`}>
                     <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
@@ -1627,7 +1747,7 @@ export default function App() {
                   <button onClick={() => setShowAddSite(true)} className={BTN.secondary}>
                     + Localidade
                   </button>
-                  <button onClick={() => setShowAddSwitch(true)} className={BTN.primary}>
+                  <button onClick={openAddSwitch} className={BTN.primary}>
                     <Plus className="w-3.5 h-3.5" /> Switch
                   </button>
                 </div>
@@ -1671,6 +1791,26 @@ export default function App() {
                           >
                             <RefreshCw className={`w-3.5 h-3.5 ${collectingId === sw.id ? 'animate-spin' : ''}`} />
                             Coletar
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditSwitch(sw);
+                            }}
+                            title="Editar switch"
+                            className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openCloneSwitch(sw);
+                            }}
+                            title="Clonar switch"
+                            className="text-indigo-500 hover:text-indigo-700"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={(e) => {
@@ -2733,13 +2873,21 @@ export default function App() {
       {showAddSwitch && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <form onSubmit={handleAddSwitch} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-md space-y-3 shadow-xl animate-view max-h-[90vh] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">Adicionar Switch</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">
+              {switchModalMode === 'edit' ? 'Editar Switch' : switchModalMode === 'clone' ? 'Clonar Switch' : 'Adicionar Switch'}
+            </h3>
+
+            {switchModalMode === 'clone' && cloneSource && (
+              <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 text-xs text-indigo-700 dark:text-indigo-300 space-y-0.5">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <Copy className="w-3.5 h-3.5" /> Copiando de {cloneSource.name}
+                </div>
+                <div>Fabricante, protocolo, usuário, senha e enable secret serão reaproveitados — defina apenas o nome e o IP do novo switch.</div>
+              </div>
+            )}
+
             <input required placeholder="Nome (ex: SW-HOSP-01)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
             <input required placeholder="IP (ex: 10.0.0.1)" value={form.ip_address} onChange={(e) => setForm({ ...form, ip_address: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
-            <div className="grid grid-cols-2 gap-2">
-              <input placeholder="Modelo (ex: Catalyst 9300)" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
-              <input placeholder="URL da Imagem (opcional)" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
-            </div>
             <select value={form.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm">
               <option value="">Selecione a Localidade...</option>
               {sites.map((s) => (
@@ -2748,34 +2896,57 @@ export default function App() {
                 </option>
               ))}
             </select>
-            <div className="grid grid-cols-2 gap-2">
-              <select value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm">
-                <option value="cisco_ios">Cisco IOS / IOS-XE</option>
-                <option value="cisco_nxos">Cisco NX-OS</option>
-                <option value="dell_os6">Dell N-Series (OS6 / Classic CLI)</option>
-                <option value="dell_os10">Dell OS10 (PowerSwitch)</option>
-                <option value="extreme_exos">Extreme EXOS</option>
-                <option value="juniper_junos">Juniper Junos</option>
-              </select>
-              <select
-                value={form.protocol}
-                onChange={(e) => setForm({ ...form, protocol: e.target.value, port: e.target.value === 'telnet' ? 23 : 22 })}
-                className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
-              >
-                <option value="ssh">SSH (22)</option>
-                <option value="telnet">Telnet (23)</option>
-              </select>
-            </div>
-            <input required placeholder="Usuário" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
-            <input required type="password" placeholder="Senha" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
-            <input type="password" placeholder="Enable Secret (opcional)" value={form.enable_secret} onChange={(e) => setForm({ ...form, enable_secret: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
-            <p className="text-[11px] text-slate-400 dark:text-slate-500">As credenciais são armazenadas criptografadas e usadas apenas para coleta via SSH/Telnet.</p>
+
+            {switchModalMode !== 'clone' && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <input placeholder="Modelo (ex: Catalyst 9300)" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                  <input placeholder="URL da Imagem (opcional)" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm">
+                    <option value="cisco_ios">Cisco IOS / IOS-XE</option>
+                    <option value="cisco_nxos">Cisco NX-OS</option>
+                    <option value="dell_os6">Dell N-Series (OS6 / Classic CLI)</option>
+                    <option value="dell_os10">Dell OS10 (PowerSwitch)</option>
+                    <option value="extreme_exos">Extreme EXOS</option>
+                    <option value="juniper_junos">Juniper Junos</option>
+                  </select>
+                  <select
+                    value={form.protocol}
+                    onChange={(e) => setForm({ ...form, protocol: e.target.value, port: e.target.value === 'telnet' ? 23 : 22 })}
+                    className="bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
+                  >
+                    <option value="ssh">SSH (22)</option>
+                    <option value="telnet">Telnet (23)</option>
+                  </select>
+                </div>
+                <input required placeholder="Usuário" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                <input
+                  required={switchModalMode !== 'edit'}
+                  type="password"
+                  placeholder={switchModalMode === 'edit' ? 'Senha (deixe em branco para manter)' : 'Senha'}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
+                />
+                <input
+                  type="password"
+                  placeholder={switchModalMode === 'edit' ? 'Enable Secret (deixe em branco para manter)' : 'Enable Secret (opcional)'}
+                  value={form.enable_secret}
+                  onChange={(e) => setForm({ ...form, enable_secret: e.target.value })}
+                  className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
+                />
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">As credenciais são armazenadas criptografadas e usadas apenas para coleta via SSH/Telnet.</p>
+              </>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddSwitch(false)} className={BTN.ghost}>
+              <button type="button" onClick={closeSwitchModal} className={BTN.ghost}>
                 Cancelar
               </button>
               <button type="submit" className={BTN.primary}>
-                Salvar
+                {switchModalMode === 'clone' ? 'Clonar' : 'Salvar'}
               </button>
             </div>
           </form>

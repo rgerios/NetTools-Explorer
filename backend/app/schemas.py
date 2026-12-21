@@ -54,6 +54,12 @@ class SwitchCreate(SwitchBase):
     pass
 
 
+class SwitchCloneRequest(BaseModel):
+    name: str
+    ip_address: str
+    site_id: Optional[int] = None
+
+
 class SwitchUpdate(BaseModel):
     name: Optional[str] = None
     ip_address: Optional[str] = None

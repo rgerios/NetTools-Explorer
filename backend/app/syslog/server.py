@@ -1,12 +1,29 @@
 import asyncio
 import logging
+import re
 from typing import Optional
 
+from app.applog import log_event
 from app.database import SessionLocal
 from app.models import Switch, SyslogMessage
 from app.syslog.parser import parse_syslog_line
 
 logger = logging.getLogger(__name__)
+
+
+def _match_switch_by_hostname(db, raw: str) -> Optional[Switch]:
+    """Fallback correlation when the sending IP doesn't match any registered
+    switch's management IP — common when a device logs from a different
+    interface/VRF than the one used to manage it, or sits behind a relay/NAT.
+    Looks for the switch's own name (operators generally name it after the
+    device's real hostname) or its collected hostname as a whole word
+    anywhere in the raw line, which is where most vendors place it."""
+    for sw in db.query(Switch).all():
+        candidates = [sw.name] + ([sw.hostname] if sw.hostname else [])
+        for candidate in candidates:
+            if candidate and re.search(rf"\b{re.escape(candidate)}\b", raw, re.IGNORECASE):
+                return sw
+    return None
 
 
 def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
@@ -18,6 +35,10 @@ def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
     db = SessionLocal()
     try:
         sw = db.query(Switch).filter(Switch.ip_address == source_ip).first()
+        matched_by_hostname = False
+        if not sw:
+            sw = _match_switch_by_hostname(db, raw)
+            matched_by_hostname = sw is not None
         msg = SyslogMessage(
             switch_id=sw.id if sw else None,
             source_type=source_type,
@@ -25,6 +46,17 @@ def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
         )
         db.add(msg)
         db.commit()
+        if matched_by_hostname:
+            log_event(
+                level="info",
+                source="syslog_correlation",
+                switch_id=sw.id,
+                message=(
+                    f"Mensagem de {sw.name} associada pelo hostname/nome, pois chegou do IP {source_ip}, "
+                    f"diferente do IP cadastrado ({sw.ip_address}). Verifique se há outra interface de "
+                    f"gerência, VRF ou relay de syslog."
+                ),
+            )
     except Exception as exc:
         logger.error("Failed to save syslog: %s", exc)
     finally:
