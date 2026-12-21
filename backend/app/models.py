@@ -160,6 +160,19 @@ class SwitchConfigSnapshot(Base):
     switch: Mapped["Switch"] = relationship(back_populates="config_snapshots")
 
 
+class AppLog(Base):
+    __tablename__ = "app_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    level: Mapped[str] = mapped_column(String(16), default="error", index=True)  # info | warning | error
+    source: Mapped[str] = mapped_column(String(64), index=True)  # collector | config_capture | ping_monitor | config_snapshot
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), nullable=True, index=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+
+    switch: Mapped[Optional["Switch"]] = relationship()
+
+
 class ManualTopology(Base):
     __tablename__ = "manual_topologies"
 

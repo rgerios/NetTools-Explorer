@@ -24,6 +24,7 @@ import {
   Plus,
   RefreshCw,
   Router,
+  ScrollText,
   Search,
   Server,
   Shield,
@@ -194,6 +195,10 @@ export default function App() {
   const [syslogStats, setSyslogStats] = useState(null);
   const [syslogSearch, setSyslogSearch] = useState('');
 
+  const [appLogs, setAppLogs] = useState([]);
+  const [appLogsLevel, setAppLogsLevel] = useState('');
+  const [selectedPort, setSelectedPort] = useState(null);
+
   // Config versioning state
   const [configHistory, setConfigHistory] = useState([]);
   const [selectedConfigSnapshotId, setSelectedConfigSnapshotId] = useState(null);
@@ -342,6 +347,13 @@ export default function App() {
     ]);
     if (logsRes.ok) setSyslogs(await logsRes.json());
     if (statsRes.ok) setSyslogStats(await statsRes.json());
+  };
+
+  const fetchAppLogs = async (level = appLogsLevel) => {
+    const params = new URLSearchParams();
+    if (level) params.set('level', level);
+    const res = await authFetch(`${API}/logs?${params.toString()}`);
+    if (res.ok) setAppLogs(await res.json());
   };
 
   // ---------- Config versioning ----------
@@ -661,7 +673,17 @@ export default function App() {
     fetchInsights();
     fetchSyslogs();
     fetchRecentChanges();
+    fetchAppLogs();
   }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    const timer = setInterval(() => {
+      fetchAppLogs();
+    }, 30000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, appLogsLevel]);
 
   useEffect(() => {
     if (!token) return;
@@ -808,6 +830,22 @@ export default function App() {
     return 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:border-emerald-500/30';
   };
 
+  const logLevelColor = (level) => {
+    if (level === 'error') return 'bg-rose-100 text-rose-700 border-rose-200';
+    if (level === 'warning') return 'bg-amber-100 text-amber-800 border-amber-200';
+    return 'bg-sky-100 text-sky-800 border-sky-200 dark:border-sky-500/30';
+  };
+
+  const logSourceLabel = (source) => {
+    const labels = {
+      collector: 'Coleta SSH/Telnet',
+      config_capture: 'Captura de Config (manual)',
+      config_snapshot: 'Captura de Config (agendada)',
+      ping_monitor: 'Monitor de Ping',
+    };
+    return labels[source] || source;
+  };
+
   if (!token) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-teal-50 to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-4 relative overflow-hidden">
@@ -880,6 +918,7 @@ export default function App() {
     { id: 'manual-topology', label: 'Topologia Manual', icon: Map },
     { id: 'macs', label: 'Busca MAC', icon: Search },
     { id: 'syslogs', label: 'Syslogs', icon: Terminal },
+    { id: 'app-logs', label: 'Logs da Aplicação', icon: ScrollText },
     ...(isAdmin ? [{ id: 'users', label: 'Usuários', icon: UserCog }] : []),
   ];
 
@@ -1303,8 +1342,9 @@ export default function App() {
                             {selectedSwitch.ports?.map((p, idx) => (
                               <div
                                 key={p.id}
+                                onClick={() => setSelectedPort(p)}
                                 title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.is_uplink ? ' | UPLINK' : ''}`}
-                                className={`h-8 rounded-md border flex flex-col items-center justify-center text-[10px] font-mono transition transform hover:scale-105 cursor-default ${
+                                className={`h-8 rounded-md border flex flex-col items-center justify-center text-[10px] font-mono transition transform hover:scale-105 cursor-pointer ${
                                   p.is_uplink && p.status === 'up'
                                     ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200'
                                     : p.status === 'up'
@@ -1332,7 +1372,11 @@ export default function App() {
                             </thead>
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-700/40">
                               {selectedSwitch.ports?.map((p) => (
-                                <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                                <tr
+                                  key={p.id}
+                                  onClick={() => setSelectedPort(p)}
+                                  className="hover:bg-slate-50 dark:hover:bg-slate-700/40 cursor-pointer"
+                                >
                                   <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-50">{p.name}</td>
                                   <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">{p.description || '-'}</td>
                                   <td className="py-2 pr-3">
@@ -1984,6 +2028,73 @@ export default function App() {
           </div>
         )}
 
+        {tab === 'app-logs' && (
+          <div key="app-logs" className="space-y-4 animate-view">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                {['', 'error', 'warning', 'info'].map((lvl) => (
+                  <button
+                    key={lvl || 'all'}
+                    onClick={() => {
+                      setAppLogsLevel(lvl);
+                      fetchAppLogs(lvl);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                      appLogsLevel === lvl
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {lvl === '' ? 'Todos' : lvl === 'error' ? 'Erros' : lvl === 'warning' ? 'Avisos' : 'Info'}
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => fetchAppLogs()} className={BTN.secondary}>
+                <RefreshCw className="w-3.5 h-3.5" />
+                Atualizar
+              </button>
+            </div>
+
+            <div className={`${CARD} overflow-hidden`}>
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
+                  <tr>
+                    <th className="p-3.5 font-semibold">Nível</th>
+                    <th className="p-3.5 font-semibold">Data/Hora</th>
+                    <th className="p-3.5 font-semibold">Origem</th>
+                    <th className="p-3.5 font-semibold">Switch</th>
+                    <th className="p-3.5 font-semibold">Mensagem</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                  {appLogs.map((l) => (
+                    <tr key={l.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                      <td className="p-3.5">
+                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${logLevelColor(l.level)}`}>
+                          {l.level === 'error' ? 'ERRO' : l.level === 'warning' ? 'AVISO' : 'INFO'}
+                        </span>
+                      </td>
+                      <td className="p-3.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        {new Date(l.created_at).toLocaleString()}
+                      </td>
+                      <td className="p-3.5 text-slate-600 dark:text-slate-300">{logSourceLabel(l.source)}</td>
+                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-50">{l.switch_name || '-'}</td>
+                      <td className="p-3.5 text-slate-800 dark:text-slate-100">{l.message}</td>
+                    </tr>
+                  ))}
+                  {appLogs.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
+                        Nenhum evento registrado ainda.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {tab === 'users' && isAdmin && (
           <div key="users" className="space-y-5 animate-view">
             <PageHeader
@@ -2147,6 +2258,106 @@ export default function App() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal: Port Details */}
+      {selectedPort && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50" onClick={() => setSelectedPort(null)}>
+          <div
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-md space-y-4 shadow-xl animate-view"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">Detalhes da Porta</div>
+                <h3 className="text-lg font-bold font-mono text-slate-900 dark:text-slate-50">{selectedPort.name}</h3>
+              </div>
+              <button onClick={() => setSelectedPort(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                  selectedPort.status === 'up'
+                    ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700'
+                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {selectedPort.status}
+              </span>
+              {selectedPort.is_uplink && (
+                <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full text-[11px] font-medium">
+                  <Wifi className="w-3 h-3" />
+                  Uplink
+                </span>
+              )}
+            </div>
+
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+              <div>
+                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Descrição</dt>
+                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.description || '-'}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Tipo</dt>
+                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">
+                  {selectedPort.port_type === 'trunk' ? 'Trunk' : selectedPort.port_type === 'routed' ? 'Roteada' : 'Access'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">VLAN Nativa</dt>
+                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.native_vlan ?? '-'}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">VLANs Permitidas</dt>
+                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.allowed_vlans || '-'}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Velocidade</dt>
+                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.speed || '-'}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Duplex</dt>
+                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.duplex || '-'}</dd>
+              </div>
+            </dl>
+
+            {selectedPort.is_uplink && (
+              <div className="p-3 rounded-xl bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-100 dark:border-cyan-500/20 text-xs space-y-1">
+                <div className="font-semibold text-cyan-800 dark:text-cyan-300">Uplink / Vizinho (CDP/LLDP)</div>
+                <div className="text-cyan-700 dark:text-cyan-300/90">
+                  Dispositivo: {selectedPort.uplink_remote_device || '-'}
+                </div>
+                <div className="text-cyan-700 dark:text-cyan-300/90">
+                  Porta remota: {selectedPort.uplink_remote_port || '-'}
+                </div>
+              </div>
+            )}
+
+            {selectedPort.connected_device_type && (
+              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 text-xs space-y-1">
+                <div className="font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                  {selectedPort.connected_device_type === 'phone' ? <Phone className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
+                  Dispositivo Conectado
+                </div>
+                <div className="text-emerald-700 dark:text-emerald-300/90">
+                  Nome: {selectedPort.connected_device_name || '-'}
+                </div>
+                <div className="text-emerald-700 dark:text-emerald-300/90">
+                  IP: {selectedPort.connected_device_ip || '-'}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button onClick={() => setSelectedPort(null)} className={BTN.ghost}>
+                Fechar
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

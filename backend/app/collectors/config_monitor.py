@@ -1,6 +1,7 @@
 import asyncio
 import logging
 
+from app.applog import log_event
 from app.collectors.config_collector import capture_switch_config
 from app.database import SessionLocal
 from app.models import Switch
@@ -10,12 +11,20 @@ logger = logging.getLogger(__name__)
 
 def _capture_one(switch_id: int) -> None:
     db = SessionLocal()
+    sw = None
     try:
         sw = db.query(Switch).filter(Switch.id == switch_id).first()
         if sw:
             capture_switch_config(sw, db)
     except Exception as exc:
         logger.error("Config snapshot error for switch %s: %s", switch_id, exc)
+        sw_name = sw.name if sw else f"#{switch_id}"
+        log_event(
+            level="error",
+            source="config_snapshot",
+            switch_id=switch_id,
+            message=f"Falha ao capturar configuração de {sw_name}: {exc}",
+        )
     finally:
         db.close()
 

@@ -3,6 +3,7 @@ import logging
 import re
 from typing import Optional
 
+from app.applog import log_event
 from app.database import SessionLocal
 from app.models import Switch, SwitchMetric
 
@@ -46,7 +47,23 @@ def _store_ping_result(switch_id: int, latency: Optional[float], loss: float) ->
         )
         sw_row = db.query(Switch).filter(Switch.id == switch_id).first()
         if sw_row:
-            sw_row.status = "offline" if loss >= 100.0 else "online"
+            new_status = "offline" if loss >= 100.0 else "online"
+            if sw_row.status != new_status:
+                if new_status == "offline":
+                    log_event(
+                        level="error",
+                        source="ping_monitor",
+                        switch_id=switch_id,
+                        message=f"{sw_row.name} ({sw_row.ip_address}) parou de responder ao ping (100% de perda de pacotes).",
+                    )
+                elif sw_row.status == "offline":
+                    log_event(
+                        level="info",
+                        source="ping_monitor",
+                        switch_id=switch_id,
+                        message=f"{sw_row.name} ({sw_row.ip_address}) voltou a responder ao ping.",
+                    )
+            sw_row.status = new_status
         db.commit()
     finally:
         db.close()
@@ -71,5 +88,6 @@ async def ping_monitor_loop(interval_seconds: int = 60) -> None:
             )
         except Exception as exc:
             logger.error("Ping monitor error: %s", exc)
+            log_event(level="error", source="ping_monitor", message=f"Erro no monitor de ping: {exc}")
 
         await asyncio.sleep(interval_seconds)

@@ -257,6 +257,17 @@ class ManualTopologyDetailOut(ManualTopologyOut):
     edges: list[ManualTopologyEdgeOut] = []
 
 
+class AppLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    level: str
+    source: str
+    switch_id: Optional[int] = None
+    switch_name: Optional[str] = None
+    message: str
+    created_at: datetime
+
+
 ALLOWED_USER_ROLES = {"admin", "analyst"}
 
 

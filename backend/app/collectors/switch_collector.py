@@ -4,6 +4,7 @@ from typing import Any
 from netmiko import ConnectHandler
 from sqlalchemy.orm import Session
 
+from app.applog import log_event
 from app.collectors.parsers import (
     classify_neighbor_capabilities,
     normalize_port_name,
@@ -96,4 +97,10 @@ def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
     except Exception as exc:
         switch.status = "offline"
         db.commit()
+        log_event(
+            level="error",
+            source="collector",
+            switch_id=switch.id,
+            message=f"Falha ao coletar dados de {switch.name} ({switch.ip_address}): {exc}",
+        )
         raise RuntimeError(f"Failed to collect from {switch.ip_address}: {exc}") from exc

@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.applog import log_event
 from app.auth import get_current_user, require_admin
 from app.collectors.config_collector import _diff_counts, _hash_config, capture_switch_config
 from app.collectors.switch_collector import collect_switch_data
@@ -340,6 +341,12 @@ def trigger_config_capture(
     try:
         return capture_switch_config(sw, db)
     except Exception as exc:
+        log_event(
+            level="error",
+            source="config_capture",
+            switch_id=sw.id,
+            message=f"Falha ao capturar configuração de {sw.name} ({sw.ip_address}): {exc}",
+        )
         raise HTTPException(status_code=502, detail=f"Falha ao coletar configuração: {exc}")
 
 
