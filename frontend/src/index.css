@@ -51,3 +51,41 @@ html {
 html.dark {
   color-scheme: dark;
 }
+
+.accent-bar {
+  background: linear-gradient(90deg, #10b981, #06b6d4, #6366f1, #f59e0b);
+}
+
+.glass-card {
+  position: relative;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.92), rgba(248, 250, 252, 0.75));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.dark .glass-card {
+  background: linear-gradient(165deg, rgba(30, 41, 59, 0.75), rgba(15, 23, 42, 0.55));
+}
+
+.glow-ring::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, var(--glow-from, rgba(16, 185, 129, 0.35)), transparent 60%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+@keyframes rankBarFill {
+  from {
+    width: 0%;
+  }
+}
+
+.rank-bar-fill {
+  animation: rankBarFill 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

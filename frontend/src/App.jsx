@@ -80,11 +80,70 @@ function PageHeader({ title, subtitle, children }) {
   );
 }
 
-function StatPill({ label, value, accent = 'text-slate-900 dark:text-slate-50' }) {
+function StatPill({ label, value, accent = 'text-slate-900 dark:text-slate-50', icon: Icon }) {
   return (
-    <div className={`${CARD} p-4`}>
-      <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">{label}</div>
-      <div className={`text-2xl font-bold mt-1 ${accent}`}>{value}</div>
+    <div className={`${CARD} glass-card glow-ring p-4 relative overflow-hidden`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">{label}</div>
+        {Icon && <Icon className={`w-3.5 h-3.5 flex-shrink-0 ${accent} opacity-70`} />}
+      </div>
+      <div className={`text-2xl font-bold mt-1.5 ${accent}`}>{value}</div>
+    </div>
+  );
+}
+
+// A horizontal ranking bar whose fill length is proportional to `value`/`max`,
+// in the style of a top-consumers / top-ports leaderboard.
+function RankBar({ label, value, max, suffix = '', color = 'bg-emerald-500' }) {
+  const pct = max > 0 ? Math.max(4, Math.round((value / max) * 100)) : 0;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-mono text-slate-700 dark:text-slate-200 truncate">{label}</span>
+        <span className="font-mono text-slate-500 dark:text-slate-400 flex-shrink-0 ml-2">
+          {value}
+          {suffix}
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-700/60 overflow-hidden">
+        <div className={`rank-bar-fill h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+// A circular "environment health" gauge, 0 (critical) to 100 (healthy).
+function ScoreRing({ score, label }) {
+  const clamped = Math.max(0, Math.min(100, score));
+  const circumference = 2 * Math.PI * 42;
+  const offset = circumference * (1 - clamped / 100);
+  const color = clamped >= 80 ? '#10b981' : clamped >= 50 ? '#f59e0b' : '#f43f5e';
+  return (
+    <div className="flex items-center gap-4">
+      <svg width="96" height="96" viewBox="0 0 96 96" className="flex-shrink-0 -rotate-90">
+        <circle cx="48" cy="48" r="42" fill="none" stroke="currentColor" strokeWidth="8" className="text-slate-100 dark:text-slate-700/60" />
+        <circle
+          cx="48"
+          cy="48"
+          r="42"
+          fill="none"
+          stroke={color}
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          style={{ transition: 'stroke-dashoffset 0.6s cubic-bezier(0.16,1,0.3,1)' }}
+        />
+        <text x="48" y="48" textAnchor="middle" dominantBaseline="middle" transform="rotate(90 48 48)" className="fill-slate-900 dark:fill-slate-50 font-bold" style={{ fontSize: '22px' }}>
+          {clamped}
+        </text>
+      </svg>
+      <div>
+        <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">Postura do Ambiente</div>
+        <div className="text-lg font-bold mt-0.5" style={{ color }}>
+          {label}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1001,6 +1060,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
+      <div className="fixed top-0 left-0 right-0 h-[3px] accent-bar z-50" />
       {/* Sidebar */}
       <aside className="w-64 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col justify-between p-4 shrink-0">
         <div>
@@ -1214,12 +1274,22 @@ export default function App() {
               <div className={`${CARD} p-8 text-center text-sm text-slate-400 dark:text-slate-500`}>Carregando painel...</div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <StatPill label="Mensagens recebidas" value={briefing.total_messages} />
-                  <StatPill label="Eventos críticos/erro" value={briefing.critical_count} accent="text-rose-600" />
-                  <StatPill label="Possíveis problemas" value={briefing.findings_count} accent="text-amber-600" />
-                  <StatPill label="Switches silenciosos" value={briefing.silent_switches.length} accent="text-slate-500" />
-                </div>
+                {(() => {
+                  const penalty = briefing.critical_count * 4 + briefing.findings_count * 8 + briefing.silent_switches.length * 3;
+                  const score = Math.max(0, 100 - penalty);
+                  const label = score >= 80 ? 'Saudável' : score >= 50 ? 'Atenção' : 'Crítica';
+                  return (
+                    <div className={`${CARD} glass-card glow-ring p-5 flex flex-wrap items-center justify-between gap-4`}>
+                      <ScoreRing score={score} label={label} />
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1 min-w-[280px]">
+                        <StatPill label="Mensagens recebidas" value={briefing.total_messages} icon={Terminal} />
+                        <StatPill label="Eventos críticos/erro" value={briefing.critical_count} accent="text-rose-600" icon={AlertTriangle} />
+                        <StatPill label="Possíveis problemas" value={briefing.findings_count} accent="text-amber-600" icon={Link2} />
+                        <StatPill label="Switches silenciosos" value={briefing.silent_switches.length} accent="text-slate-500" icon={Server} />
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {briefing.findings_count === 0 && briefing.critical_count === 0 && (
                   <div className={`${CARD} p-5 flex items-center gap-3 border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/5`}>
@@ -1305,18 +1375,19 @@ export default function App() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className={`${CARD} p-5 space-y-3`}>
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Switches mais ativos nos logs</div>
-                    <div className="space-y-1.5">
-                      {briefing.top_switches.map((s) => (
-                        <div key={s.switch_id ?? 'unknown'} className="flex items-center justify-between text-xs py-1 border-b border-slate-50 dark:border-slate-700/40 last:border-0">
-                          <span className="text-slate-700 dark:text-slate-200">{s.switch_name}</span>
-                          <span className="flex items-center gap-2">
-                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${severityBadgeClass(s.worst_severity_label)}`}>
-                              {s.worst_severity_label}
-                            </span>
-                            <span className="font-mono text-slate-500 dark:text-slate-400">{s.count}</span>
-                          </span>
-                        </div>
-                      ))}
+                    <div className="space-y-2.5">
+                      {(() => {
+                        const max = Math.max(...briefing.top_switches.map((s) => s.count), 1);
+                        return briefing.top_switches.map((s) => (
+                          <RankBar
+                            key={s.switch_id ?? 'unknown'}
+                            label={s.switch_name}
+                            value={s.count}
+                            max={max}
+                            color={['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(s.worst_severity_label) ? 'bg-rose-500' : s.worst_severity_label === 'WARN' ? 'bg-amber-500' : 'bg-emerald-500'}
+                          />
+                        ));
+                      })()}
                       {briefing.top_switches.length === 0 && (
                         <div className="text-xs text-slate-400 dark:text-slate-500">Sem mensagens no período.</div>
                       )}
@@ -1325,13 +1396,13 @@ export default function App() {
 
                   <div className={`${CARD} p-5 space-y-3`}>
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-50">Principais tipos de evento (mnemonic)</div>
-                    <div className="space-y-1.5">
-                      {briefing.top_mnemonics.map((m) => (
-                        <div key={m.mnemonic} className="flex items-center justify-between text-xs py-1 border-b border-slate-50 dark:border-slate-700/40 last:border-0">
-                          <span className="font-mono text-slate-700 dark:text-slate-200">{m.mnemonic}</span>
-                          <span className="font-mono text-slate-500 dark:text-slate-400">{m.count}</span>
-                        </div>
-                      ))}
+                    <div className="space-y-2.5">
+                      {(() => {
+                        const max = Math.max(...briefing.top_mnemonics.map((m) => m.count), 1);
+                        return briefing.top_mnemonics.map((m) => (
+                          <RankBar key={m.mnemonic} label={m.mnemonic} value={m.count} max={max} color="bg-sky-500" />
+                        ));
+                      })()}
                       {briefing.top_mnemonics.length === 0 && (
                         <div className="text-xs text-slate-400 dark:text-slate-500">Sem mensagens classificadas no período.</div>
                       )}
