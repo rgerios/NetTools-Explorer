@@ -14,6 +14,7 @@ import {
   formatNumber,
   scoreColor,
 } from './charts';
+import PingTable, { PingWarning } from './PingPanel';
 import { BTN, CARD, PageHeader, Panel, Segmented, severityClass } from './ui';
 
 const PERIODS = [
@@ -105,7 +106,7 @@ function Hero({ data }) {
           )}
         </div>
       </section>
-      <div className="xl:col-span-7 2xl:col-span-8 grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="xl:col-span-7 2xl:col-span-8 grid grid-cols-2 md:grid-cols-5 gap-4">
         <KpiCard
           label="Disponível"
           value={formatNumber(current.availability_pct, 2)}
@@ -121,6 +122,14 @@ function Hero({ data }) {
           sub={<Delta now={current.latency_ms} before={previous.latency_ms} unit=" ms" />}
           values={averageSeries(data.switches, 'latency_series')}
           color="var(--viz-1)"
+        />
+        <KpiCard
+          label="Perda"
+          value={formatNumber(current.packet_loss_pct, 2)}
+          unit="%"
+          sub={<Delta now={current.packet_loss_pct} before={previous.packet_loss_pct} unit=" p.p." digits={2} />}
+          values={averageSeries(data.switches, 'loss_series')}
+          color="var(--viz-critical)"
         />
         <KpiCard
           label="Erros syslog"
@@ -209,6 +218,7 @@ function SwitchHealth({ data, onOpenSwitch }) {
               <th className="pb-2 font-medium w-24">Saúde</th>
               <th className="pb-2 font-medium">Disponibilidade</th>
               <th className="pb-2 pl-5 font-medium">Latência</th>
+              <th className="pb-2 font-medium text-right">Perda</th>
               <th className="pb-2 font-medium text-right">CPU</th>
               <th className="pb-2 font-medium text-right">Portas</th>
               <th className="pb-2 font-medium text-right">Erros</th>
@@ -242,6 +252,7 @@ function SwitchHealth({ data, onOpenSwitch }) {
                     <span className="whitespace-nowrap text-slate-700 dark:text-slate-200">{s.latency_ms == null ? '–' : `${formatNumber(s.latency_ms)} ms`}</span>
                   </div>
                 </td>
+                <td className="py-3 text-right text-slate-700 dark:text-slate-200">{s.packet_loss_pct == null ? '–' : `${formatNumber(s.packet_loss_pct, 2)}%`}</td>
                 <td className="py-3 text-right text-slate-700 dark:text-slate-200">{s.cpu_pct == null ? '–' : `${formatNumber(s.cpu_pct, 0)}%`}</td>
                 <td className="py-3 text-right text-slate-700 dark:text-slate-200 whitespace-nowrap">{s.ports_up}/{s.ports_total}</td>
                 <td className="py-3 text-right font-semibold text-slate-900 dark:text-slate-50">{s.critical_events}</td>
@@ -254,7 +265,7 @@ function SwitchHealth({ data, onOpenSwitch }) {
   );
 }
 
-export default function Dashboard({ data, username, hours, onHours, loading, onRefresh, tvMode, onToggleTv, onOpenFinding, onOpenSwitch }) {
+export default function Dashboard({ data, username, hours, onHours, loading, onRefresh, tvMode, onToggleTv, onOpenFinding, onOpenSwitch, pings, onOpenPings }) {
   const impact = data ? [...data.switches].filter((s) => s.ports_affected > 0).sort((a, b) => b.ports_affected - a.ports_affected).slice(0, 5) : [];
   return (
     <div className="space-y-5 animate-view">
@@ -304,6 +315,17 @@ export default function Dashboard({ data, username, hours, onHours, loading, onR
               </Panel>
             </div>
           </div>
+
+          {pings?.items.length > 0 && (
+            <Panel
+              title="Ping por destino"
+              hint="Latência e perda até cada destino e switch, do pior para o melhor. Clique em um para ver o histórico."
+              action={<button onClick={onOpenPings} className={BTN.ghost}>{pings.items.length > 8 ? `Ver os ${pings.items.length}` : 'Abrir Ping'}</button>}
+            >
+              <PingWarning data={pings} />
+              <PingTable items={pings.items} bucketSeconds={pings.bucket_seconds} limit={8} />
+            </Panel>
+          )}
 
           {data.switches.length > 0 && <SwitchHealth data={data} onOpenSwitch={onOpenSwitch} />}
 

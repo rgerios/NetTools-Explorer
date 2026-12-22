@@ -1,6 +1,6 @@
 import threading
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from netmiko import ConnectHandler
@@ -13,10 +13,11 @@ from app.collectors.parsers import (
     parse_cdp_neighbors_detail,
     parse_dell_lldp_remote_device_summary,
     parse_lldp_neighbors_detail,
+    parse_stp_changes,
 )
 from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import decrypt_secret
-from app.models import MacEntry, StpPortState, StpVlanInstance, Switch, SwitchPort, Vlan
+from app.models import MacEntry, StpPortState, StpRootChange, StpVlanInstance, Switch, SwitchPort, Vlan
 
 
 def _resolve_netmiko_device_type(vendor: str, protocol: str) -> str:
@@ -67,6 +68,22 @@ def fetch_resource_usage(switch: Switch) -> Optional[dict[str, Any]]:
             conn.enable()
         output = conn.send_command(profile.resource_usage_cmd)
     return profile.parse_resource_usage(output)
+
+
+def compare_stp(db: Session, switch_id: int, fresh: list[dict[str, Any]], now: datetime) -> None:
+    """Notes what changed in the trees since the previous collection."""
+    before = {i.vlan_id: i for i in db.query(StpVlanInstance).filter(StpVlanInstance.switch_id == switch_id)}
+    for inst in fresh:
+        old = before.get(inst["vlan_id"])
+        if old is None:
+            continue
+        if old.root_address and inst["root_address"] and old.root_address != inst["root_address"]:
+            db.add(StpRootChange(switch_id=switch_id, vlan_id=inst["vlan_id"], old_root=old.root_address, new_root=inst["root_address"], seen_at=now))
+        hours = (now - old.collected_at).total_seconds() / 3600
+        count = inst.get("topology_changes")
+        # A smaller counter means that the switch restarted.
+        if count is not None and old.topology_changes is not None and count >= old.topology_changes and hours > 0.1:
+            inst["changes_per_hour"] = (count - old.topology_changes) / hours
 
 
 _collecting: set[int] = set()
@@ -124,6 +141,19 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
                 try:
                     stp_out = conn.send_command(profile.stp_cmd)
                     stp_data = profile.parse_stp(stp_out)
+                    changes = parse_stp_changes(stp_out)
+                    if stp_data and not changes and profile.stp_detail_cmd:
+                        changes = parse_stp_changes(conn.send_command(profile.stp_detail_cmd, read_timeout=30))
+                    for inst in stp_data:
+                        inst["topology_changes"], since = changes.get(inst["vlan_id"], (None, None))
+                        inst["last_change_at"] = datetime.utcnow() - timedelta(seconds=since) if since is not None else None
+                    if not stp_data and stp_out.strip():
+                        log_event(
+                            level="warning",
+                            source="collector",
+                            switch_id=switch.id,
+                            message=f"Spanning-Tree de {switch.name} sem árvore reconhecida. Pode estar desligado ou em um formato ainda não suportado. Início da resposta: {stp_out.strip()[:300]}",
+                        )
                 except Exception as exc:
                     # Non-fatal: STP support not being there/working shouldn't
                     # fail the whole collection (ports/vlans/MACs still matter).
@@ -159,6 +189,7 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
         db.query(SwitchPort).filter(SwitchPort.switch_id == switch.id).delete()
         db.query(Vlan).filter(Vlan.switch_id == switch.id).delete()
         db.query(MacEntry).filter(MacEntry.switch_id == switch.id).delete()
+        compare_stp(db, switch.id, stp_data, datetime.utcnow())
         db.query(StpVlanInstance).filter(StpVlanInstance.switch_id == switch.id).delete()
 
         for p in ports_data:

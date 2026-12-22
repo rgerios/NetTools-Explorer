@@ -126,6 +126,9 @@ class StpVlanInstanceOut(BaseModel):
     id: int
     vlan_id: int
     is_root_bridge: bool
+    mode: Optional[str] = None
+    topology_changes: Optional[int] = None
+    last_change_at: Optional[datetime] = None
     root_priority: Optional[int] = None
     root_address: Optional[str] = None
     bridge_priority: Optional[int] = None

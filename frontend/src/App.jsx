@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  Stethoscope,
   GitBranch,
   HardDrive,
   History,
@@ -55,6 +56,7 @@ import Dashboard from './Dashboard';
 import FlowsView, { FLOW_FILTER } from './FlowsView';
 import InsightsView from './InsightsView';
 import CapacityView from './CapacityView';
+import DiagnosticsView from './DiagnosticsView';
 import DependenciesView from './DependenciesView';
 import { DiagramThumb, useDiagramImage } from './DiagramImage';
 import ExecutiveView from './ExecutiveView';
@@ -379,14 +381,16 @@ export default function App() {
     if (res.ok) setAppLogs(await res.json());
   };
 
-  const [stpOverview, setStpOverview] = useState(null);
-  const fetchStpOverview = async () => {
-    const res = await authFetch(`${API}/switches/stp/overview`);
-    if (res.ok) setStpOverview(await res.json());
+  const [diagnosticsTab, setDiagnosticsTab] = useState('checks');
+  const [pings, setPings] = useState(null);
+  const fetchPings = async (hours = overviewHours) => {
+    const res = await authFetch(`${API}/diagnostics/ping?hours=${hours}`);
+    if (res.ok) setPings(await res.json());
   };
 
   const fetchOverview = async (hours = overviewHours) => {
     setOverviewLoading(true);
+    fetchPings(hours);
     try {
       const res = await authFetch(`${API}/insights/overview?hours=${hours}`);
       if (res.ok) setOverview(await res.json());
@@ -407,6 +411,7 @@ export default function App() {
       openSwitch(finding.switch_id);
       return;
     }
+    if (finding.tab === 'diagnostics') setDiagnosticsTab(finding.category === 'ping-target' ? 'ping' : 'checks');
     if (finding.tab === 'insights') setInsightsSwitchId(String(finding.switch_id));
     if (finding.tab === 'flows') setFlowFilter({ ...FLOW_FILTER, ip: finding.ip || '' });
     if (finding.tab === 'syslogs') {
@@ -749,7 +754,6 @@ export default function App() {
     fetchSyslogs();
     fetchRecentChanges();
     fetchAppLogs();
-    fetchStpOverview();
   }, [token]);
 
   useEffect(() => {
@@ -978,7 +982,6 @@ export default function App() {
         await fetchSwitches();
         await fetchStatusSummary();
         await fetchTopology();
-        await fetchStpOverview();
         if (selectedSwitch?.id === id) await fetchSwitchDetail(id);
         pushToast('Coleta concluída com sucesso.', 'success');
       }
@@ -1089,6 +1092,7 @@ export default function App() {
         { id: 'executive', label: 'Resumo executivo', icon: Presentation },
         { id: 'insights', label: 'Desempenho', icon: TrendingUp },
         { id: 'status', label: 'Status', icon: Activity },
+        { id: 'diagnostics', label: 'Diagnóstico', icon: Stethoscope },
         { id: 'flows', label: 'Tráfego', icon: ArrowLeftRight },
         { id: 'alerts', label: 'Alertas', icon: BellRing },
         { id: 'dependencies', label: 'Dependências', icon: Workflow },
@@ -1304,6 +1308,11 @@ export default function App() {
             tvMode={tvMode}
             onToggleTv={toggleTvMode}
             onOpenFinding={openFinding}
+            pings={pings}
+            onOpenPings={() => {
+              setDiagnosticsTab('ping');
+              setTab('diagnostics');
+            }}
             onOpenSwitch={openSwitch}
           />
         )}
@@ -1315,45 +1324,6 @@ export default function App() {
         {tab === 'switches' && (
           <div key="switches" className="space-y-5 animate-view">
             <PageHeader icon={Server} title="Switches" subtitle="Portas, VLANs, MACs, spanning-tree e versões de configuração de cada equipamento" />
-            {/* Spanning-Tree cross-switch overview */}
-            {stpOverview && stpOverview.vlans.length > 0 && (
-              <div className={`${CARD} p-4 space-y-2.5`}>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
-                    <GitBranch className="w-4 h-4 text-emerald-600" />
-                    Spanning-Tree: Root Bridge por VLAN
-                  </div>
-                  {stpOverview.inconsistent_count > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full">
-                      <AlertTriangle className="w-3 h-3" />
-                      {stpOverview.inconsistent_count} VLAN(s) com root divergente
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {stpOverview.vlans.map((v) => (
-                    <div
-                      key={v.vlan_id}
-                      className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1.5 ${
-                        v.inconsistent
-                          ? 'bg-rose-50 border-rose-200 text-rose-700'
-                          : 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20 text-amber-800 dark:text-amber-300'
-                      }`}
-                      title={v.inconsistent ? `Root divergente: ${v.all_root_addresses.join(', ')}` : v.root_address || ''}
-                    >
-                      {v.inconsistent ? <AlertTriangle className="w-3 h-3" /> : <Crown className="w-3 h-3" />}
-                      <span className="font-mono font-semibold">VLAN {v.vlan_id}</span>
-                      <span>
-                        {v.inconsistent
-                          ? `${v.claimed_roots.length || v.all_root_addresses.length} roots distintos`
-                          : v.root_switch_name || v.root_address || 'root fora da coleta'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {/* Site / Location Filter Bar */}
             <div className={`flex flex-wrap items-center justify-between gap-3 ${CARD} p-3`}>
               <div className="flex flex-wrap items-center gap-2">
@@ -1643,7 +1613,7 @@ export default function App() {
                           <div key={inst.id} className={`${CARD} p-4 space-y-3`}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
-                                <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-50">VLAN {inst.vlan_id}</span>
+                                <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-50">{inst.vlan_id ? `VLAN ${inst.vlan_id}` : 'Todas as VLANs'}</span>
                                 {inst.is_root_bridge && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
                                     <Crown className="w-3 h-3" />
@@ -2336,6 +2306,8 @@ export default function App() {
         )}
 
         {tab === 'dependencies' && <DependenciesView authFetch={authFetch} isAdmin={isAdmin} sites={sites} />}
+
+        {tab === 'diagnostics' && <DiagnosticsView authFetch={authFetch} isAdmin={isAdmin} tab={diagnosticsTab} onTab={setDiagnosticsTab} onOpenFinding={openFinding} />}
 
         {tab === 'capacity' && <CapacityView authFetch={authFetch} isAdmin={isAdmin} sites={sites} onUsage={showUsage} />}
 

@@ -73,6 +73,12 @@ Mapeamento automático de vizinhos **CDP/LLDP** conectando switches de acesso, d
 
 ---
 
+### Diagnóstico: riscos, spanning-tree e ping
+- **Riscos**: 29 verificações do que costuma derrubar uma rede (loop, root bridge errado, MAC oscilando, tempestade de broadcast, pontas de link diferentes, erros de porta, IP duplicado, perda de pacotes). Cada uma diz o que cobriu: "sem problema" e "sem dados" são respostas diferentes.
+- **Spanning-tree**: root de cada árvore, prioridade, portas bloqueadas, trocas de root, mudanças por hora e portas de acesso sem BPDU Guard ou PortFast. No RSTP a árvore vale para todas as VLANs. A leitura foi feita com base em saídas publicadas; a do Dell OS10 ainda precisa ser confirmada em um switch real. Uma resposta não reconhecida vai para os Logs da aplicação.
+- **Ping**: latência, perda e jitter de cada switch e dos destinos cadastrados (gateway, internet, servidores, filiais), com 5 pacotes por minuto. O histórico segue a retenção de métricas da Automação.
+- **Limites**: todos os valores de alerta são ajustáveis. A aplicação só observa, nunca altera um equipamento.
+
 ### 4. Network Insights (Ping Contínuo & CPU — Últimos 7 dias)
 Monitoramento contínuo via **Ping** (latência em ms e perda de pacotes %) e desempenho de **CPU** capturados pelo polling, com gráficos de acompanhamento dos últimos 7 dias por switch ou visão global.
 

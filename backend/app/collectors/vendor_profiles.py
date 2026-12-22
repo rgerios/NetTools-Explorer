@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
 from app.collectors import parsers
@@ -29,6 +29,8 @@ class VendorProfile:
     # this vendor" policy as resource_usage_cmd above.
     stp_cmd: Optional[str] = None
     parse_stp: Optional[Callable[[str], list[dict[str, Any]]]] = None
+    # Extra command only for the topology change counters, when stp_cmd has none.
+    stp_detail_cmd: Optional[str] = None
 
 
 _CISCO_PROFILE = VendorProfile(
@@ -44,6 +46,7 @@ _CISCO_PROFILE = VendorProfile(
     parse_resource_usage=parsers.parse_cisco_cpu_usage,
     stp_cmd="show spanning-tree",
     parse_stp=parsers.parse_cisco_spanning_tree,
+    stp_detail_cmd="show spanning-tree detail",
 )
 
 _DELL_OS6_PROFILE = VendorProfile(
@@ -55,12 +58,20 @@ _DELL_OS6_PROFILE = VendorProfile(
     parse_vlans=parsers.parse_dell_os6_vlans,
     parse_mac_table=parsers.parse_cisco_mac_table,  # Dell's MAC table output matches Cisco's format
     interface_detail_cmd=lambda name: f"show interfaces {name}",
+    stp_cmd="show spanning-tree",
+    parse_stp=parsers.parse_dell_spanning_tree,
+    stp_detail_cmd="show spanning-tree detail",
 )
+
+# The spanning-tree format of OS10 was not checked against a real device: a
+# reply that is not recognized goes to the application log, never to the screen.
+_DELL_OS10_PROFILE = replace(_CISCO_PROFILE, stp_cmd="show spanning-tree active", parse_stp=parsers.parse_dell_spanning_tree, stp_detail_cmd=None)
 
 VENDOR_PROFILES: dict[str, VendorProfile] = {
     "cisco_ios": _CISCO_PROFILE,
     "cisco_nxos": _CISCO_PROFILE,
     "dell_os6": _DELL_OS6_PROFILE,
+    "dell_os10": _DELL_OS10_PROFILE,
 }
 
 

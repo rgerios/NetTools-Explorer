@@ -24,7 +24,7 @@ RUN set -eux; \
     done; \
     [ -n "$ok" ] || { echo "Nao foi possivel acessar nenhum mirror Debian (verifique a rede/proxy do host)." >&2; exit 1; }; \
     echo "Usando mirror Debian: $ok" \
-    && apt-get install -y --no-install-recommends gcc libpq-dev openssh-client \
+    && apt-get install -y --no-install-recommends gcc libpq-dev openssh-client iputils-ping \
     && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.orig /etc/apt/sources.list.d/debian.sources.orig
 
 COPY requirements.txt .

@@ -32,8 +32,6 @@ HUB_MAC_THRESHOLD = 5
 STALE_COLLECTION_DAYS = 7
 PORT_CAPACITY_WARN = 0.9
 CPU_WARN, CPU_CRITICAL = 70, 90
-LOSS_WARN, LOSS_CRITICAL = 2.0, 20.0
-DEFAULT_STP_PRIORITY = 32768
 
 # A sample taken before `reachable` existed with 100% ICMP loss is ambiguous
 # (ICMP may just be filtered), so it stays NULL and is left out of averages.
@@ -289,9 +287,12 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     for p in all_ports:
         ports_by_switch[p.switch_id].append(p)
 
+    from app.diagnostics.checks import checklist, run_checks
+    from app.diagnostics.settings import get_settings as diagnostic_settings
     from app.detection.anomaly import alert_findings
     from app.flows.monitoring import sflow_findings
 
+    limits = diagnostic_settings(db)
     findings: list[dict[str, Any]] = []
 
     def add(severity: str, category: str, title: str, detail: str, action: str, switch_id: Optional[int] = None, tab: str = "switches"):
@@ -312,12 +313,12 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     # --- metrics per switch and bucket ---
     m_bucket = _bucket_col(SwitchMetric.recorded_at, size)
     cells: dict[int, dict[int, Any]] = defaultdict(dict)
-    for sid, t, up, lat in (
-        db.query(SwitchMetric.switch_id, m_bucket, func.avg(_up), func.avg(SwitchMetric.latency_ms))
+    for sid, t, up, lat, lost in (
+        db.query(SwitchMetric.switch_id, m_bucket, func.avg(_up), func.avg(SwitchMetric.latency_ms), func.avg(_icmp_loss))
         .filter(SwitchMetric.recorded_at >= since)
         .group_by(SwitchMetric.switch_id, m_bucket)
     ):
-        cells[sid][t] = (up, lat)
+        cells[sid][t] = (up, lat, lost)
     metric_totals = {
         r[0]: r
         for r in db.query(
@@ -334,7 +335,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     # Loss/CPU alerts look at the last hour: a finding must describe the present.
     recent_health = {
         r[0]: r
-        for r in db.query(SwitchMetric.switch_id, func.avg(_icmp_loss), func.avg(SwitchMetric.cpu_pct))
+        for r in db.query(SwitchMetric.switch_id, func.avg(_icmp_loss), func.avg(SwitchMetric.cpu_pct), func.avg(SwitchMetric.latency_ms), func.avg(SwitchMetric.jitter_ms))
         .filter(SwitchMetric.recorded_at >= now - timedelta(hours=1))
         .group_by(SwitchMetric.switch_id)
     }
@@ -378,8 +379,8 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
 
         rh = recent_health.get(sw.id)
         if rh and sw.status != "offline":
-            if rh[1] is not None and rh[1] >= LOSS_WARN:
-                add("critical" if rh[1] >= LOSS_CRITICAL else "warning", "loss", f"Perda de pacotes em {sw.name}",
+            if rh[1] is not None and rh[1] >= limits.loss_warn_pct:
+                add("critical" if rh[1] >= limits.loss_critical_pct else "warning", "loss", f"Perda de pacotes em {sw.name}",
                     f"Média de {rh[1]:.1f}% na última hora.", "Procure erros de CRC e saturação no uplink.", sw.id, "insights")
             if rh[2] is not None and rh[2] >= CPU_WARN:
                 add("critical" if rh[2] >= CPU_CRITICAL else "warning", "cpu", f"CPU alta em {sw.name}",
@@ -389,6 +390,12 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
             add("warning", "latency", f"Latência fora do padrão em {sw.name}",
                 f"{a['now']} ms na última hora, contra {a['baseline']} ms habituais (média de 7 dias).",
                 "Compare com a carga do uplink e mudanças recentes.", sw.id, "insights")
+        elif rh and rh[3] is not None and rh[3] > limits.latency_limit_ms:
+            add("warning", "latency", f"Latência alta em {sw.name}", f"Média de {rh[3]:.0f} ms na última hora, acima do limite de {limits.latency_limit_ms:.0f} ms.",
+                "Compare com a carga do uplink e mudanças recentes.", sw.id, "insights")
+        elif rh and rh[4] is not None and rh[4] > limits.jitter_limit_ms:
+            add("warning", "latency", f"Latência instável em {sw.name}", f"Variação de {rh[4]:.0f} ms na última hora, acima do limite de {limits.jitter_limit_ms:.0f} ms.",
+                "Procure link cheio ou CPU alta.", sw.id, "insights")
 
         err = [p.name for p in ports if p.status == "err-disabled"]
         if err:
@@ -443,7 +450,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
             f"Exemplo: {mac} em {_list([by_id[i].name for i in sids if i in by_id])}.",
             "Pode ser loop, dispositivo que mudou de lugar ou coleta antiga.", tab="macs")
 
-    # --- findings: VLAN and STP ---
+    # --- findings: VLAN ---
     vlan_names: dict[int, set[str]] = defaultdict(set)
     for vid, name in db.query(Vlan.vlan_id, Vlan.name):
         if vid != 1 and not re.fullmatch(r"VLAN0*\d+", name, re.IGNORECASE):
@@ -452,24 +459,6 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     if clashes:
         add("info", "vlan-names", f"{_plural(len(clashes), 'VLAN', 'VLANs')} com nomes diferentes entre switches",
             _list([f"VLAN {v}: {' / '.join(n)}" for v, n in sorted(clashes.items())], 3), "Padronize os nomes para evitar erro de operação.")
-
-    stp_by_vlan: dict[int, list[StpVlanInstance]] = defaultdict(list)
-    for inst in db.query(StpVlanInstance):
-        stp_by_vlan[inst.vlan_id].append(inst)
-    split = [v for v, i in stp_by_vlan.items() if len({x.root_address for x in i if x.root_address}) > 1]
-    if split:
-        add("critical", "stp-split", f"Root bridge divergente em {_plural(len(split), 'VLAN', 'VLANs')}",
-            "VLANs " + _list([str(v) for v in sorted(split)], 6), "Switches discordam sobre quem é o root: verifique trunks e prioridades.")
-    by_accident: dict[int, list[int]] = defaultdict(list)
-    for vlan, insts in stp_by_vlan.items():
-        for i in insts:
-            # PVST+ adds the VLAN id to the configured priority.
-            if i.is_root_bridge and i.bridge_priority is not None and i.bridge_priority in (DEFAULT_STP_PRIORITY, DEFAULT_STP_PRIORITY + vlan):
-                by_accident[i.switch_id].append(vlan)
-    for sid, vlans in by_accident.items():
-        add("warning", "stp-default", f"{by_id[sid].name} é root bridge com prioridade padrão",
-            "VLANs " + _list([str(v) for v in sorted(vlans)], 6) + ". A eleição foi decidida pelo MAC, não por projeto.",
-            "Defina a prioridade do STP no switch que deve ser o root.", sid)
 
     # --- findings: syslog patterns and config changes ---
     briefing = build_syslog_briefing(db, hours=hours)
@@ -491,7 +480,8 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 f"Avisos e erros foram de {c['before']} para {c['after']} (janelas de 48h). Versão de {snap.snapshot_date:%d/%m}: +{snap.lines_added}/-{snap.lines_removed} linhas.",
                 "Revise o diff da configuração desse dia.", snap.switch_id)
 
-    for f in alert_findings(db) + sflow_findings(db, now):
+    network, covered = run_checks(db, now, since, limits)
+    for f in alert_findings(db) + sflow_findings(db, now) + network:
         add(f["severity"], f["category"], f["title"], f["detail"], f["action"], f.get("switch_id"), f.get("tab", "flows"))
         findings[-1]["ip"] = f.get("ip")
 
@@ -533,6 +523,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 "critical_events": critical_by_switch[sw.id],
                 "uptime": [_r(grid[t][0], 3) if t in grid and grid[t][0] is not None else None for t in buckets],
                 "latency_series": [_r(grid[t][1], 2) if t in grid else None for t in buckets],
+                "loss_series": [_r(grid[t][2], 2) if t in grid else None for t in buckets],
                 "events": [events_grid[sw.id][t] for t in buckets],
                 "is_core": imp["is_core"],
                 "isolates": [by_id[i].name for i in imp["isolated_ids"]],
@@ -582,6 +573,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
         "unknown_source_events": sum(events_grid[None].values()),
         "port_usage": _port_usage(all_ports),
         "findings": findings,
+        "checks": checklist(findings, covered),
         "switches": switches_out,
         "sites": sites_out,
         "top_mnemonics": briefing["top_mnemonics"],

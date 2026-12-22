@@ -22,12 +22,15 @@ from app.models import (
     ManualTopology,
     ManualTopologyEdge,
     ManualTopologyNode,
+    PingSample,
+    PingTarget,
     RollupState,
     SflowExporter,
     SflowExporterHour,
     SflowInterface,
     Site,
     StpPortState,
+    StpRootChange,
     StpVlanInstance,
     Switch,
     SwitchConfigSnapshot,
@@ -84,7 +87,7 @@ def _add_ports(db: Session, rng: random.Random, sw: Switch, uplink: str | None, 
                 description="Uplink" if is_uplink else (f"Ponto {i:02d}" if up else None),
                 status=status,
                 port_type="trunk" if is_uplink else "access",
-                native_vlan=None if is_uplink else (20 if kind == "phone" else 10),
+                native_vlan=99 if is_uplink else (20 if kind == "phone" else 10),
                 speed=speed,
                 duplex=duplex,
                 is_uplink=is_uplink,
@@ -132,6 +135,7 @@ def _add_metrics(db: Session, rng: random.Random, sw: Switch, base_lat: float, b
                 switch_id=sw.id,
                 latency_ms=round(max(latency, 0.2), 2) if up else None,
                 packet_loss_pct=loss if up else 100.0,
+                jitter_ms=round(abs(rng.gauss(0, latency * 0.08)), 2) if up else None,
                 cpu_pct=round(min(max(cpu, 1), 99), 1) if up and cpu else None,
                 reachable=up,
                 recorded_at=ts,
@@ -194,6 +198,8 @@ def _add_configs(db: Session, sw: Switch, now: datetime) -> None:
         f"! Running configuration for {sw.name}\nhostname {sw.name}\n!\nvlan 10\n name CORP_DATA\nvlan 20\n name VOIP_MED\n!\n"
         "interface Gi1/0/2\n description Estacao 02\n switchport access vlan 10\n spanning-tree bpduguard enable\n!\nntp server 192.0.2.250\n!\nend"
     )
+    guarded = 0 if sw.name == "SW-HOSP-ACC-02" else 21
+    base = base.replace("ntp server", "".join(f"interface Gi1/0/{p}\n spanning-tree portfast\n spanning-tree bpduguard enable\n storm-control broadcast level 5\n!\n" for p in range(3, guarded)) + "ntp server")
     changed = base.replace("vlan 20\n name VOIP_MED\n", "vlan 20\n name VOIP_MED\nvlan 30\n name FINANCEIRO\n").replace(
         "Estacao 02\n switchport access vlan 10", "Financeiro 02\n switchport access vlan 30"
     )
@@ -218,30 +224,61 @@ def _add_configs(db: Session, sw: Switch, now: datetime) -> None:
         previous = text
 
 
-def _add_stp(db: Session, sw: Switch, uplink: str | None) -> None:
-    for vlan in (10, 20):
-        is_root = uplink is None
+def _add_stp(db: Session, sw: Switch, root: Switch, now: datetime) -> None:
+    dell = sw.vendor == "dell_os6"
+    for vlan in (0,) if dell else (10, 20):
+        is_root = sw is root
+        unstable = sw.name == "SW-HOSP-ACC-02"
         inst = StpVlanInstance(
             switch_id=sw.id,
             vlan_id=vlan,
+            mode="rstp" if dell else "rapid-pvst",
             is_root_bridge=is_root,
             root_priority=32768 + vlan,
-            root_address="0011.aaaa.0001",
+            root_address=f"0011.aaaa.{root.id:04d}",
             bridge_priority=32768 + vlan,
             bridge_address=f"0011.aaaa.{sw.id:04d}",
             root_port=None if is_root else "Gi1/0/24",
+            topology_changes=412 if unstable else 6,
+            changes_per_hour=18.0 if unstable else 0.1,
+            last_change_at=now - (timedelta(minutes=9) if unstable else timedelta(hours=10.5)),
         )
         inst.ports = [
             StpPortState(
                 interface=f"Gi1/0/{p}",
-                role="root" if p == 24 and not is_root else "designated",
-                state="forwarding",
+                role="root" if p == 24 and not is_root else "alternate" if p == 23 and unstable else "designated",
+                state="blocking" if p == 23 and unstable else "forwarding",
                 cost=4,
                 priority=128,
             )
-            for p in (1, 2, 24)
+            for p in (1, 2, 23, 24)
         ]
         db.add(inst)
+
+
+def _add_links(db: Session, by_name: dict[str, Switch]) -> None:
+    """The other end of every uplink, one of them with another native VLAN."""
+    for name, *_, uplink, _lat, _cpu, _active in _SPECS:
+        if uplink:
+            sw = by_name[name]
+            db.add(SwitchPort(switch_id=by_name[uplink].id, name=f"Te1/1/{sw.id % 8 + 1}", description=f"Para {name}", status="up", port_type="trunk", speed="a-1000", duplex="a-full",
+                              native_vlan=1 if name == "SW-HOSP-ACC-02" else 99, is_uplink=True, uplink_remote_device=name, uplink_remote_port="Gi1/0/24"))
+
+
+# name, last octet, latency, jitter, chance of losing one packet, limit in ms
+_DESTINATIONS = [("Internet (operadora)", 201, 14, 1.5, 0.01, None), ("Filial Norte (VPN)", 202, 42, 6, 0.35, 80), ("Servidor do ERP", 203, 1.2, 0.2, 0.0, 20)]
+
+
+def _add_destinations(db: Session, rng: random.Random, now: datetime) -> None:
+    for name, octet, latency, jitter, chance, limit in _DESTINATIONS:
+        target = PingTarget(name=name, address=f"192.0.2.{octet}", latency_limit_ms=limit)
+        db.add(target)
+        db.flush()
+        db.add_all(
+            PingSample(target_id=target.id, recorded_at=now - timedelta(minutes=5 * n), latency_ms=round(latency * rng.uniform(0.9, 1.25), 2), jitter_ms=round(jitter * rng.uniform(0.5, 1.6), 2),
+                       packet_loss_pct=20.0 if rng.random() < chance else 0.0)
+            for n in range(7 * 24 * 12)
+        )
 
 
 # (server ip, protocol, port, mean bytes per 10 minutes per client, clients share)
@@ -423,9 +460,13 @@ def seed_demo(db: Session) -> None:
         db.add(Vlan(switch_id=sw.id, vlan_id=20, name="VOZ" if site == "Sede Adm" else "VOIP_MED", status="active"))
         _add_metrics(db, rng, sw, latency, cpu, now)
         _add_configs(db, sw, now)
-        if vendor == "cisco_ios":
-            _add_stp(db, sw, uplink)
+        if vendor != "extreme_exos":
+            _add_stp(db, sw, by_name["SW-HOSP-CORE-01"], now)
 
+    _add_links(db, by_name)
+    _add_destinations(db, rng, now)
+    core, dist = by_name["SW-HOSP-CORE-01"], by_name["SW-HOSP-DIST-01"]
+    db.add(StpRootChange(switch_id=dist.id, vlan_id=10, old_root=f"0011.aaaa.{dist.id:04d}", new_root=f"0011.aaaa.{core.id:04d}", seen_at=now - timedelta(hours=10.4)))
     _add_syslogs(db, rng, by_name, now)
     db.flush()
     _add_flows(db, rng, by_name, now)

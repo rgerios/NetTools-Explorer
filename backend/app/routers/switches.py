@@ -15,7 +15,6 @@ from app.database import get_db
 from app.models import (
     MacEntry,
     Site,
-    StpVlanInstance,
     Switch,
     SwitchConfigSnapshot,
     SwitchPort,
@@ -213,53 +212,6 @@ def search_macs(
         }
         for entry, sw_name, sw_ip in results
     ]
-
-
-@router.get("/stp/overview")
-def stp_overview(
-    db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
-):
-    """Cross-switch Spanning-Tree summary: who is the root bridge for each
-    VLAN known to the environment, and whether two collected switches
-    disagree about who that root is (which would point to a real
-    misconfiguration or a segmented/partitioned STP topology)."""
-    instances = (
-        db.query(StpVlanInstance)
-        .join(Switch, Switch.id == StpVlanInstance.switch_id)
-        .order_by(StpVlanInstance.vlan_id)
-        .all()
-    )
-
-    by_vlan: dict[int, list[StpVlanInstance]] = {}
-    for inst in instances:
-        by_vlan.setdefault(inst.vlan_id, []).append(inst)
-
-    vlans_out = []
-    inconsistent_count = 0
-    for vlan_id, insts in sorted(by_vlan.items()):
-        root_addresses = {i.root_address for i in insts if i.root_address}
-        claimed_roots = [i for i in insts if i.is_root_bridge]
-        inconsistent = len(root_addresses) > 1 or len(claimed_roots) > 1
-        if inconsistent:
-            inconsistent_count += 1
-        vlans_out.append(
-            {
-                "vlan_id": vlan_id,
-                "inconsistent": inconsistent,
-                "root_switch_name": claimed_roots[0].switch.name if claimed_roots else None,
-                "root_address": next(iter(root_addresses), None) if len(root_addresses) == 1 else None,
-                "switches_reporting": len(insts),
-                "claimed_roots": [c.switch.name for c in claimed_roots],
-                "all_root_addresses": sorted(root_addresses),
-            }
-        )
-
-    return {
-        "vlans": vlans_out,
-        "inconsistent_count": inconsistent_count,
-        "switches_with_stp_data": len({i.switch_id for i in instances}),
-    }
 
 
 @router.get("/insights")

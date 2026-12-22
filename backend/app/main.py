@@ -13,7 +13,7 @@ from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import SessionLocal
 from app.models import AutomationSettings, Site, User
-from app.routers import alerts, auth, automation, capacity, dependencies, firewalls, flows, insights, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, users
+from app.routers import alerts, auth, automation, capacity, dependencies, diagnostics, firewalls, flows, insights, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, users
 from app.schema import prepare_database
 from app.syslog.server import start_syslog_servers
 
@@ -97,6 +97,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(diagnostics.router)
 app.include_router(notifications.router)
 app.include_router(reports.router)
 app.include_router(dependencies.router)

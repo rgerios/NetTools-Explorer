@@ -70,6 +70,7 @@ class SwitchMetric(Base):
     packet_loss_pct: Mapped[float] = mapped_column(default=0.0)
     # Answered ICMP or its management port. NULL on samples older than this column.
     reachable: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    jitter_ms: Mapped[Optional[float]] = mapped_column(nullable=True)
     cpu_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
 
@@ -132,7 +133,11 @@ class StpVlanInstance(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
-    vlan_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    vlan_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)  # 0 = one tree for every VLAN (RSTP)
+    mode: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    topology_changes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # counter of the switch
+    last_change_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    changes_per_hour: Mapped[Optional[float]] = mapped_column(nullable=True)  # since the previous collection
     is_root_bridge: Mapped[bool] = mapped_column(Boolean, default=False)
     root_priority: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     root_address: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
@@ -143,6 +148,59 @@ class StpVlanInstance(Base):
 
     switch: Mapped["Switch"] = relationship(back_populates="stp_instances")
     ports: Mapped[list["StpPortState"]] = relationship(back_populates="instance", cascade="all, delete-orphan")
+
+
+class StpRootChange(Base):
+    """The switch started following another root bridge."""
+
+    __tablename__ = "stp_root_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    vlan_id: Mapped[int] = mapped_column(Integer)
+    old_root: Mapped[str] = mapped_column(String(32))
+    new_root: Mapped[str] = mapped_column(String(32))
+    seen_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class PingTarget(Base):
+    """Destination to ping besides the switches: gateway, internet, server, branch."""
+
+    __tablename__ = "ping_targets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    address: Mapped[str] = mapped_column(String(255), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    latency_limit_ms: Mapped[Optional[float]] = mapped_column(nullable=True)  # None = the general limit
+
+
+class PingSample(Base):
+    __tablename__ = "ping_samples"
+    __table_args__ = (Index("ix_ping_samples_target", "target_id", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("ping_targets.id", ondelete="CASCADE"))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    latency_ms: Mapped[Optional[float]] = mapped_column(nullable=True)
+    jitter_ms: Mapped[Optional[float]] = mapped_column(nullable=True)
+    packet_loss_pct: Mapped[float] = mapped_column()
+
+
+class DiagnosticSettings(Base):
+    """Single row (id=1). Limits of the network checks."""
+
+    __tablename__ = "diagnostic_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    loss_warn_pct: Mapped[float] = mapped_column(default=2.0)
+    loss_critical_pct: Mapped[float] = mapped_column(default=20.0)
+    latency_limit_ms: Mapped[float] = mapped_column(default=100.0)
+    jitter_limit_ms: Mapped[float] = mapped_column(default=30.0)
+    stp_changes_per_hour: Mapped[float] = mapped_column(default=5.0)
+    port_errors_pct: Mapped[float] = mapped_column(default=0.01)  # of the packets of the port
+    port_discards_pct: Mapped[float] = mapped_column(default=0.1)
+    port_min_events: Mapped[int] = mapped_column(Integer, default=100)  # fewer errors or discards than this are ignored
 
 
 class StpPortState(Base):

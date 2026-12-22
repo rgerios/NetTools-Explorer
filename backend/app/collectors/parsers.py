@@ -334,7 +334,7 @@ _STP_VLAN_HEADER_RE = re.compile(r"^(?:VLAN0*(\d+)|MST(\d+))\s*$")
 _STP_PRIORITY_RE = re.compile(r"Priority\s+(\d+)")
 _STP_ADDRESS_RE = re.compile(r"Address\s+([0-9A-Fa-f.:]+)")
 _STP_PORT_ROW_RE = re.compile(
-    r"^(\S+)\s+(Root|Desg|Altn|Back|Boun|Edge)\s+(FWD|BLK|LRN|LIS|BKN\*?)\s+(\d+)\s+(\d+)\.(\d+)\s+(\S.*)?$"
+    r"^(\S+)\s+(Root|Desg|Altn|Back|Boun|Edge)\s+(FWD|BLK|LRN|LIS|BKN\*?)\s*(\d+)\s+(\d+)\.(\d+)\s+(\S.*)?$"
 )
 
 _STP_ROLE_LABELS = {
@@ -350,6 +350,8 @@ _STP_STATE_LABELS = {
     "BLK": "blocking",
     "LRN": "learning",
     "LIS": "listening",
+    "BKN": "broken",
+    "BKN*": "broken",
 }
 
 
@@ -371,6 +373,7 @@ def parse_cisco_spanning_tree(output: str) -> list[dict[str, Any]]:
             vlan_num = header_match.group(1) or header_match.group(2)
             current = {
                 "vlan_id": int(vlan_num),
+                "mode": None,
                 "is_root_bridge": False,
                 "root_priority": None,
                 "root_address": None,
@@ -386,6 +389,8 @@ def parse_cisco_spanning_tree(output: str) -> list[dict[str, Any]]:
         if current is None:
             continue
 
+        if protocol := re.search(r"enabled protocol (\S+)", stripped):
+            current["mode"] = protocol.group(1).lower()
         if stripped.startswith("Root ID"):
             section = "root"
             in_table = False
@@ -436,6 +441,108 @@ def parse_cisco_spanning_tree(output: str) -> list[dict[str, Any]]:
     if current:
         instances.append(current)
     return instances
+
+
+_STP_WORDS = {
+    "fwd": "forwarding", "frw": "forwarding", "forwarding": "forwarding", "blk": "blocking", "blocking": "blocking", "dscr": "blocking", "dsc": "blocking",
+    "discarding": "blocking", "lrn": "learning", "learning": "learning", "lis": "listening", "dis": "disabled", "dsbl": "disabled", "disabled": "disabled",
+}
+_STP_DELL_ROLES = {
+    "root": "root", "desg": "designated", "designated": "designated", "altn": "alternate", "altr": "alternate", "alternate": "alternate",
+    "bkup": "backup", "back": "backup", "backup": "backup", "mstr": "master", "disb": "disabled", "dsbl": "disabled", "disabled": "disabled",
+}
+_DELL_PORT_RE = re.compile(r"^(?:(?:Gi|Te|Tw|Fo|Hu|Po|ch|g|xg|e|ethernet|port-channel)\d[\d/:]*|\d+/(?:e|g|xg)\d+)$", re.IGNORECASE)
+_STP_CHANGES_RE = re.compile(r"Number of topology changes:?\s+(\d+)(?:\s*,?\s*last change occ?urred:?\s+(?:(\d+)d)?(\d+):(\d+):(\d+))?", re.IGNORECASE)
+
+
+def _mac(value: str) -> str:
+    """One spelling for the address of a bridge, whatever the vendor."""
+    digits = re.sub(r"[^0-9a-f]", "", value.lower())
+    return ".".join(digits[i:i + 4] for i in range(0, 12, 4)) if len(digits) == 12 else value.lower()
+
+
+def parse_dell_spanning_tree(output: str) -> list[dict[str, Any]]:
+    """`show spanning-tree` of Dell N-Series (OS6), PowerConnect and, not yet
+    confirmed on a device, OS10. Without a VLAN header the tree is common to
+    every VLAN and is stored as VLAN 0."""
+    instances: list[dict[str, Any]] = []
+    mode: Optional[str] = None
+    current: dict[str, Any] = {}
+    section: Optional[str] = None
+
+    def start(vlan: int) -> None:
+        nonlocal current, section
+        current = {"vlan_id": vlan, "mode": mode, "is_root_bridge": False, "root_priority": None, "root_address": None, "bridge_priority": None, "bridge_address": None, "root_port": None, "ports": {}}
+        section = None
+        instances.append(current)
+
+    for raw in output.splitlines():
+        line = re.sub(r"\x1b?\[[\d;]*m", "", raw).strip()
+        if m := re.search(r"\b(?:mode:?|protocol)\s+((?:rapid-)?pvst\+?|rstp|mstp?|stp)\b", line, re.IGNORECASE):
+            mode = m.group(1).lower()
+            if current:
+                current["mode"] = mode
+        if m := re.match(r"^#*\s*(?:VLAN|MSTI?)\s*:?\s*0*(\d+)\b", line, re.IGNORECASE):
+            start(int(m.group(1)))
+            continue
+        if re.match(r"^ROOT ID\b", line, re.IGNORECASE):
+            if not current or current["root_address"]:
+                start(0)
+            section = "root"
+        elif re.match(r"^BRIDGE ID\b", line, re.IGNORECASE):
+            section = "bridge"
+        elif re.match(r"^(Interfaces?|Name)\b", line, re.IGNORECASE):
+            section = None
+        if not current:
+            continue
+        if section:
+            if (m := re.search(r"\bPriority:?\s+(\d+)", line, re.IGNORECASE)) and current[f"{section}_priority"] is None:
+                current[f"{section}_priority"] = int(m.group(1))
+            if (m := re.search(r"\bAddress:?\s+([0-9a-f]{2,4}(?:[.:-][0-9a-f]{2,4})+)", line, re.IGNORECASE)) and current[f"{section}_address"] is None:
+                current[f"{section}_address"] = _mac(m.group(1))
+            if section == "root" and (m := re.match(r"^(?:Root\s+)?Port:?\s+(\S+)", line, re.IGNORECASE)):
+                current["root_port"] = m.group(1)
+        if re.search(r"\b(?:this (?:switch|bridge) is|we are) the root\b", line, re.IGNORECASE):
+            current["is_root_bridge"] = True
+
+        words = line.split()
+        if words and _DELL_PORT_RE.match(words[0]):
+            rest = [w.lower() for w in words[1:]]
+            port = current["ports"].setdefault(words[0], {"interface": words[0], "role": "unknown", "state": "unknown", "cost": None, "priority": None})
+            # "Enabled/Disabled" right after the name is the setting of the port, not its state.
+            rest = rest[1:] if rest and rest[0] in ("enabled", "disabled") else rest
+            states = [i for i, w in enumerate(rest) if w in _STP_WORDS]
+            if states:
+                port["state"] = _STP_WORDS[rest[states[0]]]
+                if states[0] and rest[states[0] - 1].isdigit():
+                    port["cost"] = int(rest[states[0] - 1])
+            role = next((w for i, w in enumerate(rest) if w in _STP_DELL_ROLES and (not states or i != states[0])), None)
+            if role:
+                port["role"] = _STP_DELL_ROLES[role]
+            if number := next((w for w in rest if re.fullmatch(r"\d+\.\d+", w)), None):
+                port["priority"] = int(number.split(".")[0])
+
+    found = [i for i in instances if i["root_address"]]
+    for i in found:
+        i["ports"] = list(i["ports"].values())
+        if i["is_root_bridge"] and i["bridge_address"] is None:
+            i["bridge_address"], i["bridge_priority"] = i["root_address"], i["root_priority"]
+        i["is_root_bridge"] = i["is_root_bridge"] or i["bridge_address"] == i["root_address"]
+        i["root_port"] = None if i["is_root_bridge"] else i["root_port"]
+    return found
+
+
+def parse_stp_changes(output: str) -> dict[int, tuple[int, Optional[int]]]:
+    """VLAN (0 = the common tree) -> (topology changes, seconds since the last)."""
+    out: dict[int, tuple[int, Optional[int]]] = {}
+    vlan = 0
+    for line in output.splitlines():
+        if m := re.match(r"^\s*#*\s*(?:VLAN|MSTI?)\s*:?\s*0*(\d+)\b", line, re.IGNORECASE):
+            vlan = int(m.group(1))
+        if (m := _STP_CHANGES_RE.search(line)) and vlan not in out:
+            count, days, hours, minutes, seconds = m.groups()
+            out[vlan] = (int(count), int(days or 0) * 86400 + int(hours) * 3600 + int(minutes) * 60 + int(seconds) if hours else None)
+    return out
 
 
 def parse_cisco_cpu_usage(output: str) -> dict[str, Any]:
