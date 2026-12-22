@@ -10,6 +10,8 @@ const PERIODS = [
   { value: 6, label: '6h' },
   { value: 24, label: '24h' },
   { value: 168, label: '7 dias' },
+  { value: 720, label: '30 dias' },
+  { value: 2160, label: '90 dias' },
 ];
 const SERIES_COLORS = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'var(--viz-5)'];
 
@@ -25,7 +27,16 @@ function IpButton({ ip, onSelect }) {
   );
 }
 
-function Place({ location }) {
+function Place({ location, network }) {
+  if (network) {
+    return (
+      <span className="text-slate-500 dark:text-slate-400">
+        <span className="font-semibold text-slate-700 dark:text-slate-200">{network.name}</span>
+        {network.critical && ', crítico'}
+        {location && `, ${location.switch_name} ${location.port}`}
+      </span>
+    );
+  }
   if (!location) return <span className="text-slate-400">fora da rede coletada</span>;
   return (
     <span className="text-slate-500 dark:text-slate-400">
@@ -41,7 +52,7 @@ const hostBars = (rows, peerLabel) =>
     label: <span className="font-mono">{r.ip}</span>,
     value: r.bytes,
     text: formatBytes(r.bytes),
-    note: <Place location={r.location} />,
+    note: <Place location={r.location} network={r.network} />,
     aside: `${r.peers} ${peerLabel}`,
   }));
 
@@ -53,8 +64,8 @@ function SetupGuide({ collectorHint }) {
         <div>
           <h3 className="text-sm font-semibold">Nenhum flow recebido ainda</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-3xl">
-            Configure o sFlow nos switches apontando para {collectorHint}, porta UDP 6343. Ative só nas portas de acesso, não nos uplinks:
-            assim cada pacote é amostrado uma vez, na entrada da rede, e o tráfego não é contado em dobro.
+            Configure o sFlow nos switches apontando para {collectorHint}, porta UDP 6343. Ative nas portas de acesso e também nos uplinks: os
+            uplinks mostram quem ocupa cada link, e a aplicação conta cada pacote uma vez só nos totais.
           </p>
         </div>
       </div>
@@ -65,7 +76,8 @@ function SetupGuide({ collectorHint }) {
             `sflow enable
 sflow collector <IP_DO_SERVIDOR> 6343
 sflow sample-rate 4096
-interface range ethernet 1/1/1-1/1/48
+sflow polling-interval 30
+interface range ethernet 1/1/1-1/1/54
  sflow enable`,
           ],
           [
@@ -73,6 +85,9 @@ interface range ethernet 1/1/1-1/1/48
             `sflow 1 destination owner nettools timeout 2147483647
 sflow 1 destination <IP_DO_SERVIDOR> 6343
 interface range gigabitethernet 1/0/1-48
+ sflow 1 sampling 4096
+ sflow 1 polling 30
+interface range tengigabitethernet 1/0/1-4
  sflow 1 sampling 4096
  sflow 1 polling 30`,
           ],
@@ -165,13 +180,16 @@ export default function FlowsView({ authFetch, switches, ip, onIp }) {
         <Segmented options={PERIODS} value={hours} onChange={setHours} />
       </PageHeader>
 
+      {data?.aggregated && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">Neste período os dados são resumidos por hora: só as maiores conversas aparecem com nome, e as demais entram somadas nos totais.</p>
+      )}
       {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
 
       {ip && (
         <div className={`${CARD} px-5 py-3 flex flex-wrap items-center gap-3 text-xs`}>
           <span className="text-slate-500 dark:text-slate-400">Mostrando só o tráfego de</span>
           <span className="font-mono font-semibold">{ip}</span>
-          {data && <Place location={data.location} />}
+          {data && <Place location={data.location} network={data.network} />}
           <button onClick={() => onIp('')} className={`${BTN.ghost} ml-auto !py-1`}>
             <X className="w-3.5 h-3.5" /> Limpar filtro
           </button>
@@ -268,7 +286,7 @@ export default function FlowsView({ authFetch, switches, ip, onIp }) {
             <Panel title="VLANs" className="xl:col-span-4">
               <RankBars
                 color="var(--viz-5)"
-                items={data.vlans.map((v) => ({ key: v.vlan ?? 'none', label: v.vlan == null ? 'Sem tag' : `VLAN ${v.vlan}`, value: v.bytes, text: formatBytes(v.bytes) }))}
+                items={data.vlans.map((v) => ({ key: v.vlan ?? 'none', label: v.vlan == null ? (data.aggregated ? 'Sem tag ou agrupado' : 'Sem tag') : `VLAN ${v.vlan}`, value: v.bytes, text: formatBytes(v.bytes) }))}
               />
             </Panel>
           </div>

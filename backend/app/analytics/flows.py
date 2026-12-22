@@ -1,4 +1,4 @@
-"""Traffic analysis over the per-minute sFlow aggregates."""
+"""Traffic analysis over the per-minute and hourly sFlow aggregates."""
 
 from datetime import datetime, timedelta
 from typing import Any, Optional
@@ -7,7 +7,9 @@ from sqlalchemy import distinct, func, literal, or_
 from sqlalchemy.orm import Session
 
 from app.analytics.environment import _bucket_col, _bucket_range, bucket_seconds_for
-from app.models import FlowRecord, MacEntry, Switch, SwitchPort
+from app.flows.inventory import NetworkNames, norm_mac
+from app.flows.monitoring import sflow_findings
+from app.models import FlowRecord, FlowRollup, MacEntry, Switch, SwitchPort
 
 SERVICES = {
     20: "FTP", 21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 67: "DHCP", 68: "DHCP",
@@ -25,6 +27,8 @@ RADAR_HOSTS = 45
 TIMELINE_SERIES = 5
 SCAN_PORTS = 25
 SWEEP_HOSTS = 40
+# Longer periods read the hourly aggregates.
+MAX_RAW_HOURS = 168
 
 
 def service_label(protocol: Optional[int], port: Optional[int]) -> str:
@@ -35,10 +39,6 @@ def service_label(protocol: Optional[int], port: Optional[int]) -> str:
     if protocol is None:
         return "Não IP"
     return PROTOCOLS.get(protocol, f"Protocolo {protocol}")
-
-
-def _norm_mac(mac: str) -> str:
-    return "".join(c for c in mac.lower() if c in "0123456789abcdef")
 
 
 def locate(db: Session) -> tuple[dict[str, dict], dict[str, dict]]:
@@ -59,7 +59,7 @@ def locate(db: Session) -> tuple[dict[str, dict], dict[str, dict]]:
             "device": port.connected_device_name if port else None,
             "uplink": key in uplinks,
         }
-        mac = _norm_mac(m.mac_address)
+        mac = norm_mac(m.mac_address)
         if mac not in by_mac or (by_mac[mac]["uplink"] and not place["uplink"]):
             by_mac[mac] = place
     by_ip = {
@@ -77,12 +77,18 @@ def locate(db: Session) -> tuple[dict[str, dict], dict[str, dict]]:
     return by_mac, by_ip
 
 
-def _filtered(db: Session, since: datetime, until: datetime, switch_id: Optional[int], ip: Optional[str]):
-    q = db.query(FlowRecord).filter(FlowRecord.bucket >= since, FlowRecord.bucket < until)
+def _filtered(db: Session, flow, since: datetime, until: datetime, switch_id: Optional[int], ip: Optional[str]):
+    """Flows of the period, each packet once: across the network, or within
+    one switch when it is selected."""
+    q = db.query(flow).filter(flow.bucket >= since, flow.bucket < until)
+    if flow is FlowRollup:
+        q = q.filter(flow.resolution == 3600)
     if switch_id:
-        q = q.filter(FlowRecord.switch_id == switch_id)
+        q = q.filter(flow.switch_id == switch_id, flow.counted_switch.is_(True))
+    else:
+        q = q.filter(flow.counted.is_(True))
     if ip:
-        q = q.filter(or_(FlowRecord.src_ip == ip, FlowRecord.dst_ip == ip))
+        q = q.filter(or_(flow.src_ip == ip, flow.dst_ip == ip))
     return q
 
 
@@ -110,7 +116,7 @@ def scan_suspects(db: Session, since: datetime, until: datetime) -> list[dict[st
 
 
 def flow_findings(db: Session, now: datetime) -> list[dict[str, Any]]:
-    findings = []
+    findings = sflow_findings(db, now)
     for s in scan_suspects(db, now - timedelta(hours=1), now):
         if s["kind"] == "ports":
             title = f"Possível varredura de portas a partir de {s['ip']}"
@@ -131,11 +137,11 @@ def flow_findings(db: Session, now: datetime) -> list[dict[str, Any]]:
     return findings
 
 
-def _mac_of(q, ip: str) -> Optional[str]:
+def _mac_of(q, flow, ip: str) -> Optional[str]:
     """The MAC an IP was seen with, as sender or as receiver."""
     return (
-        q.filter(FlowRecord.src_ip == ip).with_entities(func.max(FlowRecord.src_mac)).scalar()
-        or q.filter(FlowRecord.dst_ip == ip).with_entities(func.max(FlowRecord.dst_mac)).scalar()
+        q.filter(flow.src_ip == ip).with_entities(func.max(flow.src_mac)).scalar()
+        or q.filter(flow.dst_ip == ip).with_entities(func.max(flow.dst_mac)).scalar()
     )
 
 
@@ -143,32 +149,34 @@ def build_flow_overview(db: Session, hours: int, switch_id: Optional[int] = None
     now = datetime.utcnow()
     since = now - timedelta(hours=hours)
     size = 60 if hours <= 1 else bucket_seconds_for(hours)
-    q = _filtered(db, since, now, switch_id, ip)
-    total_bytes = func.coalesce(func.sum(FlowRecord.bytes), 0)
-    total_packets = func.coalesce(func.sum(FlowRecord.packets), 0)
+    flow = FlowRecord if hours <= MAX_RAW_HOURS else FlowRollup
+    q = _filtered(db, flow, since, now, switch_id, ip)
+    total_bytes = func.coalesce(func.sum(flow.bytes), 0)
+    total_packets = func.coalesce(func.sum(flow.packets), 0)
 
-    bytes_, packets, samples = q.with_entities(total_bytes, total_packets, func.coalesce(func.sum(FlowRecord.samples), 0)).one()
-    previous = _filtered(db, since - timedelta(hours=hours), since, switch_id, ip).with_entities(total_bytes).scalar()
-    hosts = q.filter(FlowRecord.src_ip != "outros").with_entities(func.count(distinct(FlowRecord.src_ip))).scalar()
+    bytes_, packets, samples = q.with_entities(total_bytes, total_packets, func.coalesce(func.sum(flow.samples), 0)).one()
+    previous = _filtered(db, flow, since - timedelta(hours=hours), since, switch_id, ip).with_entities(total_bytes).scalar()
+    hosts = q.filter(flow.src_ip != "outros").with_entities(func.count(distinct(flow.src_ip))).scalar()
 
     by_mac, by_ip = locate(db)
+    networks = NetworkNames(db)
 
     def where(ip_value: str, mac: Optional[str]) -> Optional[dict]:
         place = by_ip.get(ip_value) or (by_mac.get(mac) if mac else None)
         return None if place is None or place["uplink"] else place
 
-    services = q.with_entities(FlowRecord.protocol, FlowRecord.service_port, total_bytes, total_packets).group_by(
-        FlowRecord.protocol, FlowRecord.service_port
+    services = q.with_entities(flow.protocol, flow.service_port, total_bytes, total_packets).group_by(
+        flow.protocol, flow.service_port
     ).order_by(total_bytes.desc()).all()
     service_rows = [
-        {"key": f"{p}-{port}", "label": service_label(p, port), "bytes": int(b), "packets": int(n)} for p, port, b, n in services
+        {"key": f"{p}-{port}", "label": "Outros e não IP" if p is None and flow is FlowRollup else service_label(p, port), "bytes": int(b), "packets": int(n)} for p, port, b, n in services
     ]
     top_services = service_rows[:TIMELINE_SERIES]
     top_keys = {(r["key"]) for r in top_services}
 
     timeline_rows = (
-        q.with_entities(_bucket_col(FlowRecord.bucket, size).label("t"), FlowRecord.protocol, FlowRecord.service_port, total_bytes)
-        .group_by("t", FlowRecord.protocol, FlowRecord.service_port)
+        q.with_entities(_bucket_col(flow.bucket, size).label("t"), flow.protocol, flow.service_port, total_bytes)
+        .group_by("t", flow.protocol, flow.service_port)
         .all()
     )
     to_mbps = 8 / size / 1e6
@@ -182,23 +190,23 @@ def build_flow_overview(db: Session, hours: int, switch_id: Optional[int] = None
     def ranked(column, mac_column):
         rows = (
             q.filter(column != "outros")
-            .with_entities(column, func.max(mac_column), total_bytes, total_packets, func.count(distinct(FlowRecord.dst_ip if column is FlowRecord.src_ip else FlowRecord.src_ip)))
+            .with_entities(column, func.max(mac_column), total_bytes, total_packets, func.count(distinct(flow.dst_ip if column is flow.src_ip else flow.src_ip)))
             .group_by(column)
             .order_by(total_bytes.desc())
             .limit(TOP)
             .all()
         )
         return [
-            {"ip": value, "bytes": int(b), "packets": int(n), "peers": peers, "location": where(value, mac)}
+            {"ip": value, "bytes": int(b), "packets": int(n), "peers": peers, "location": where(value, mac), "network": networks.find(value)}
             for value, mac, b, n, peers in rows
         ]
 
     def radar_hosts():
         """Busiest hosts with both directions added up, for the bubble chart."""
         out = q.with_entities(
-            FlowRecord.src_ip.label("ip"), FlowRecord.src_mac.label("mac"), FlowRecord.bytes.label("sent"), literal(0).label("received")
+            flow.src_ip.label("ip"), flow.src_mac.label("mac"), flow.bytes.label("sent"), literal(0).label("received")
         )
-        into = q.with_entities(FlowRecord.dst_ip, FlowRecord.dst_mac, literal(0), FlowRecord.bytes)
+        into = q.with_entities(flow.dst_ip, flow.dst_mac, literal(0), flow.bytes)
         both = out.union_all(into).subquery()
         host, mac_col, sent, received = both.c
         total = func.sum(sent + received)
@@ -211,35 +219,35 @@ def build_flow_overview(db: Session, hours: int, switch_id: Optional[int] = None
             .all()
         )
         return [
-            {"ip": value, "bytes": int(b), "sent": int(s), "received": int(b) - int(s), "location": where(value, mac)}
+            {"ip": value, "bytes": int(b), "sent": int(s), "received": int(b) - int(s), "location": where(value, mac), "network": networks.find(value)}
             for value, mac, b, s in rows
         ]
 
     pair = (
-        func.least(FlowRecord.src_ip, FlowRecord.dst_ip).label("a"),
-        func.greatest(FlowRecord.src_ip, FlowRecord.dst_ip).label("b"),
+        func.least(flow.src_ip, flow.dst_ip).label("a"),
+        func.greatest(flow.src_ip, flow.dst_ip).label("b"),
     )
     conversations = (
-        q.filter(FlowRecord.src_ip != "outros")
-        .with_entities(*pair, FlowRecord.protocol, FlowRecord.service_port, total_bytes)
-        .group_by("a", "b", FlowRecord.protocol, FlowRecord.service_port)
+        q.filter(flow.src_ip != "outros")
+        .with_entities(*pair, flow.protocol, flow.service_port, total_bytes)
+        .group_by("a", "b", flow.protocol, flow.service_port)
         .order_by(total_bytes.desc())
         .limit(TOP)
         .all()
     )
-    vlans = q.with_entities(FlowRecord.vlan, total_bytes).group_by(FlowRecord.vlan).order_by(total_bytes.desc()).limit(TOP).all()
+    vlans = q.with_entities(flow.vlan, total_bytes).group_by(flow.vlan).order_by(total_bytes.desc()).limit(TOP).all()
 
     names = dict(db.query(Switch.id, Switch.name))
     exporters = (
         db.query(
-            FlowRecord.agent_ip,
-            FlowRecord.switch_id,
-            func.max(FlowRecord.bucket),
-            func.max(FlowRecord.sampling_rate),
+            flow.agent_ip,
+            flow.switch_id,
+            func.max(flow.bucket),
+            func.max(flow.sampling_rate),
             total_bytes,
         )
-        .filter(FlowRecord.bucket >= since)
-        .group_by(FlowRecord.agent_ip, FlowRecord.switch_id)
+        .filter(flow.bucket >= since, flow.counted_switch.is_(True), *([flow.resolution == 3600] if flow is FlowRollup else []))
+        .group_by(flow.agent_ip, flow.switch_id)
         .order_by(total_bytes.desc())
         .all()
     )
@@ -252,8 +260,8 @@ def build_flow_overview(db: Session, hours: int, switch_id: Optional[int] = None
         "services": service_rows[:TOP],
         "timeline_series": [{"key": r["key"], "label": r["label"]} for r in top_services],
         "timeline": list(timeline.values()),
-        "top_sources": ranked(FlowRecord.src_ip, FlowRecord.src_mac),
-        "top_destinations": ranked(FlowRecord.dst_ip, FlowRecord.dst_mac),
+        "top_sources": ranked(flow.src_ip, flow.src_mac),
+        "top_destinations": ranked(flow.dst_ip, flow.dst_mac),
         "hosts": radar_hosts(),
         "conversations": [
             {"a": a, "b": b, "service": service_label(p, port), "bytes": int(n)} for a, b, p, port, n in conversations
@@ -271,5 +279,7 @@ def build_flow_overview(db: Session, hours: int, switch_id: Optional[int] = None
             for agent, sid, last, rate, b in exporters
         ],
         "suspects": scan_suspects(db, max(since, now - timedelta(hours=24)), now),
-        "location": where(ip, _mac_of(q, ip)) if ip else None,
+        "aggregated": flow is FlowRollup,
+        "network": networks.find(ip) if ip else None,
+        "location": where(ip, _mac_of(q, flow, ip)) if ip else None,
     }

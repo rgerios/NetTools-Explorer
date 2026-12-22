@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -234,6 +234,147 @@ class FlowRecord(Base):
     packets: Mapped[int] = mapped_column(BigInteger, default=0)
     samples: Mapped[int] = mapped_column(Integer, default=0)
     sampling_rate: Mapped[int] = mapped_column(Integer, default=0)
+    output_if: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    tcp_flags: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # OR of the flags seen
+    syn_packets: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")  # SYN without ACK
+    # The same packet can be sampled at several points. counted: this row is the
+    # one that adds to network totals. counted_switch: same, within its switch.
+    counted: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    counted_switch: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+
+class FlowRollup(Base):
+    """FlowRecord aggregated by 5 minutes or 1 hour. Only the largest
+    conversations of each exporter keep their identity; the rest are added up
+    as "outros", so totals stay right."""
+
+    __tablename__ = "flow_rollups"
+    __table_args__ = (Index("ix_flow_rollups_resolution_bucket", "resolution", "bucket"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    resolution: Mapped[int] = mapped_column(Integer)  # seconds: 300 | 3600
+    bucket: Mapped[datetime] = mapped_column(DateTime)
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), nullable=True, index=True)
+    agent_ip: Mapped[str] = mapped_column(String(45))
+    src_ip: Mapped[str] = mapped_column(String(45))
+    dst_ip: Mapped[str] = mapped_column(String(45))
+    protocol: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    service_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    src_mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    dst_mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    input_if: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    output_if: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    bytes: Mapped[int] = mapped_column(BigInteger)
+    packets: Mapped[int] = mapped_column(BigInteger)
+    samples: Mapped[int] = mapped_column(BigInteger)
+    sampling_rate: Mapped[int] = mapped_column(Integer)
+    counted: Mapped[bool] = mapped_column(Boolean)
+    counted_switch: Mapped[bool] = mapped_column(Boolean)
+
+
+class RollupState(Base):
+    """How far each rollup got. The collector moves it back when it stores
+    minutes late, so they are aggregated again."""
+
+    __tablename__ = "rollup_state"
+
+    resolution: Mapped[int] = mapped_column(Integer, primary_key=True)
+    done_until: Mapped[datetime] = mapped_column(DateTime)
+
+
+class SflowExporter(Base):
+    __tablename__ = "sflow_exporters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    agent_ip: Mapped[str] = mapped_column(String(45), unique=True)
+    source_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    # NULL = automatic: accepted when the address is a registered switch.
+    authorized: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_flow_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_counter_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    sampling_rate: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class SflowExporterHour(Base):
+    __tablename__ = "sflow_exporter_hours"
+
+    agent_ip: Mapped[str] = mapped_column(String(45), primary_key=True)
+    hour: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    datagrams: Mapped[int] = mapped_column(BigInteger, default=0)
+    lost: Mapped[int] = mapped_column(BigInteger, default=0)
+    flow_samples: Mapped[int] = mapped_column(BigInteger, default=0)
+    counter_samples: Mapped[int] = mapped_column(BigInteger, default=0)
+    agent_drops: Mapped[int] = mapped_column(BigInteger, default=0)  # samples the switch itself discarded
+    restarts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SflowInterface(Base):
+    """An interface as sFlow names it (exporter + ifIndex). Separate from
+    SwitchPort, whose rows are replaced by every collection."""
+
+    __tablename__ = "sflow_interfaces"
+    __table_args__ = (UniqueConstraint("agent_ip", "if_index", name="uq_sflow_interface"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    agent_ip: Mapped[str] = mapped_column(String(45))
+    if_index: Mapped[int] = mapped_column(BigInteger)
+    name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    name_source: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)  # manual | sflow | mac
+    speed_bps: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    oper_up: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    # access | internal (link to another exporter, left out of totals) | edge
+    role_auto: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    role_manual: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    last_counter_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_ingress_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_egress_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    @property
+    def role(self) -> Optional[str]:
+        return self.role_manual or self.role_auto
+
+
+class InterfaceTraffic(Base):
+    """Per interface: what the counters measured next to what the flow samples
+    estimate. Rates are bytes over counter_seconds, never over the bucket."""
+
+    __tablename__ = "interface_traffic"
+    __table_args__ = (Index("ix_interface_traffic_resolution_bucket", "resolution", "bucket"),)
+
+    interface_id: Mapped[int] = mapped_column(ForeignKey("sflow_interfaces.id", ondelete="CASCADE"), primary_key=True)
+    resolution: Mapped[int] = mapped_column(Integer, primary_key=True)  # seconds: 60 | 300 | 3600
+    bucket: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    counter_seconds: Mapped[float] = mapped_column(default=0.0)
+    in_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    out_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    in_packets: Mapped[int] = mapped_column(BigInteger, default=0)
+    out_packets: Mapped[int] = mapped_column(BigInteger, default=0)
+    errors: Mapped[int] = mapped_column(BigInteger, default=0)
+    discards: Mapped[int] = mapped_column(BigInteger, default=0)
+    max_in_bps: Mapped[float] = mapped_column(default=0.0)
+    max_out_bps: Mapped[float] = mapped_column(default=0.0)
+    est_in_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    est_out_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Estimate and samples of exactly the time covered by counter_seconds.
+    check_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    check_samples: Mapped[int] = mapped_column(BigInteger, default=0)
+    in_samples: Mapped[int] = mapped_column(BigInteger, default=0)
+    out_samples: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class KnownNetwork(Base):
+    """A subnet or a single host (/32) with a name people recognize."""
+
+    __tablename__ = "known_networks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cidr: Mapped[str] = mapped_column(String(50), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
+    critical: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class AutomationSettings(Base):
@@ -248,6 +389,9 @@ class AutomationSettings(Base):
     syslog_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     app_log_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     flow_retention_days: Mapped[int] = mapped_column(Integer, default=30)
+    flow_5m_retention_days: Mapped[int] = mapped_column(Integer, default=90)
+    flow_1h_retention_days: Mapped[int] = mapped_column(Integer, default=395)
+    sflow_silent_minutes: Mapped[int] = mapped_column(Integer, default=10)
 
     collect_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     last_collect_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

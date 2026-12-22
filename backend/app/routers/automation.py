@@ -14,8 +14,10 @@ router = APIRouter(prefix="/api/automation", tags=["automation"])
 def _state(db: Session) -> dict:
     row = automation.get_settings(db)
     storage = {}
-    for field, column in automation.RETENTION.items():
-        rows, oldest = db.query(func.count(), func.min(column)).one()
+    for field, targets in automation.RETENTION.items():
+        column, condition = targets[0]
+        q = db.query(func.count(), func.min(column))
+        rows, oldest = (q if condition is None else q.filter(condition)).one()
         storage[field] = {"rows": rows, "oldest": oldest}
     return {
         **{field: getattr(row, field) for field in AutomationIn.model_fields},

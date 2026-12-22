@@ -491,8 +491,8 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 "Revise o diff da configuração desse dia.", snap.switch_id)
 
     for f in flow_findings(db, now):
-        add(f["severity"], f["category"], f["title"], f["detail"], f["action"], tab="flows")
-        findings[-1]["ip"] = f["ip"]
+        add(f["severity"], f["category"], f["title"], f["detail"], f["action"], f.get("switch_id"), f.get("tab", "flows"))
+        findings[-1]["ip"] = f.get("ip")
 
     findings.sort(key=lambda f: _SEVERITY_ORDER[f["severity"]])
 

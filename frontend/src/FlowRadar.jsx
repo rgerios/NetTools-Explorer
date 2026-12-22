@@ -88,7 +88,7 @@ function heatHue(t) {
 const HEAT_CSS = `linear-gradient(90deg, ${HEAT.map(([t, h]) => `hsl(${h} 85% 50%) ${t * 100}%`).join(', ')})`;
 
 const shorten = (text, max) => (text.length <= max ? text : `${text.slice(0, Math.max(1, max - 1))}…`);
-const hostName = (h) => h.location?.device || h.ip;
+const hostName = (h) => (h.network?.host && h.network.name) || h.location?.device || h.ip;
 
 function Bubbles({ hosts, active, onActive, onSelect }) {
   const [zoom, setZoom] = useState(1);

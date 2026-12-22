@@ -17,15 +17,25 @@ const RETENTION = [
   [90, '90 dias'],
   [180, '180 dias'],
   [365, '1 ano'],
+  [395, '13 meses'],
   [0, 'Nunca apagar'],
 ];
 const DATASETS = [
   ['metrics_retention_days', 'Métricas', 'Ping, perda e CPU'],
   ['syslog_retention_days', 'Syslogs', 'Mensagens recebidas dos equipamentos'],
-  ['flow_retention_days', 'Tráfego (sFlow)', 'Conversas agregadas por minuto'],
+  ['flow_retention_days', 'Tráfego (sFlow)', 'Conversas e uso das interfaces, minuto a minuto'],
+  ['flow_5m_retention_days', 'Tráfego a cada 5 minutos', 'Resumo das maiores conversas e uso das interfaces'],
+  ['flow_1h_retention_days', 'Tráfego por hora', 'Resumo para períodos longos e comparações'],
   ['app_log_retention_days', 'Logs da aplicação', 'Falhas de coleta e avisos internos'],
 ];
-const FIELDS = ['collect_enabled', 'collect_interval_minutes', ...DATASETS.map(([field]) => field)];
+const SILENCE = [
+  [5, '5 minutos'],
+  [10, '10 minutos'],
+  [15, '15 minutos'],
+  [30, '30 minutos'],
+  [60, '1 hora'],
+];
+const FIELDS = ['sflow_silent_minutes', 'collect_enabled', 'collect_interval_minutes', ...DATASETS.map(([field]) => field)];
 
 const SELECT =
   'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-60';
@@ -148,6 +158,10 @@ export default function AutomationView({ authFetch, isAdmin }) {
             <dd className="mt-1 font-semibold">{state.next_collect_at ? when(state.next_collect_at) : 'desativada'}</dd>
           </div>
         </dl>
+      </Panel>
+
+      <Panel title="Aviso de silêncio do sFlow" hint="Quanto tempo um switch pode ficar sem enviar dados antes de aparecer no Painel">
+        <Options list={SILENCE} aria-label="Tempo até o aviso" value={form.sflow_silent_minutes} disabled={!isAdmin} onChange={set('sflow_silent_minutes')} />
       </Panel>
 
       <Panel

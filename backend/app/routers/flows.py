@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/flows", tags=["flows"])
 
 @router.get("/overview")
 def flows_overview(
-    hours: int = Query(24, ge=1, le=720),
+    hours: int = Query(24, ge=1, le=2160),
     switch_id: Optional[int] = None,
     ip: Optional[str] = None,
     db: Session = Depends(get_db),

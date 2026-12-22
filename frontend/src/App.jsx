@@ -27,6 +27,7 @@ import {
   RefreshCw,
   Router,
   ScrollText,
+  RadioTower,
   Search,
   Server,
   Shield,
@@ -46,6 +47,7 @@ import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
 import FlowsView from './FlowsView';
 import InsightsView from './InsightsView';
+import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
 import TopologyGraph from './TopologyGraph';
 import { AmbientBackground, useEffectsPreference } from './effects';
@@ -1083,6 +1085,7 @@ export default function App() {
     {
       title: 'Sistema',
       items: [
+        { id: 'sflow', label: 'Coleta sFlow', icon: RadioTower },
         { id: 'automation', label: 'Automação', icon: CalendarClock },
         { id: 'app-logs', label: 'Logs da aplicação', icon: ScrollText },
         ...(isAdmin ? [{ id: 'users', label: 'Usuários', icon: UserCog }] : []),
@@ -2293,6 +2296,8 @@ export default function App() {
         )}
 
         {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} ip={flowsIp} onIp={setFlowsIp} />}
+
+        {tab === 'sflow' && <SflowView authFetch={authFetch} isAdmin={isAdmin} />}
 
         {tab === 'automation' && <AutomationView authFetch={authFetch} isAdmin={isAdmin} />}
 

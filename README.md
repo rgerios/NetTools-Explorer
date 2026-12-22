@@ -23,7 +23,15 @@ Monitoramento periódico a cada **15 segundos** com visão consolidada por local
 Nota de 0 a 100, comparação com o período anterior e uma lista priorizada de problemas com a ação sugerida, cruzando syslog, ping, CPU, portas, MACs, STP e configuração. Inclui saúde por switch, mapa de calor de eventos, impacto da queda de cada switch e **Modo TV** para monitor de NOC. No mapa de topologia, clicar em um switch simula a queda dele.
 
 ### Tráfego (sFlow)
-Coletor sFlow v5 na porta **UDP 6343**: quem mais envia e recebe, serviços, conversas, VLANs e vazão ao longo do tempo. Cada IP aparece com o switch e a porta onde está ligado (pela tabela MAC), e varreduras de rede viram alerta no Painel. Funciona com Dell OS10, Dell OS6 (N-Series) e outros equipamentos com sFlow.
+Coletor sFlow v5 na porta **UDP 6343**: quem mais envia e recebe, serviços, conversas, VLANs e vazão ao longo do tempo. Cada IP aparece com o switch e a porta onde está ligado (pela tabela MAC), e varreduras de rede viram alerta no Painel. Links entre switches monitorados ficam fora dos totais, então cada pacote conta uma vez só. Funciona com Dell OS10, Dell OS6 (N-Series) e outros equipamentos com sFlow.
+
+### Coleta sFlow
+Mostra se os números de tráfego são confiáveis: último dado e perda de cada exportador, switches silenciosos ou sem autorização, e o volume **medido pelos contadores** comparado ao **estimado pelas amostras** em cada interface. Só entram dados de switches cadastrados ou autorizados na tela. O endereço do sFlow (UDP) pode ser forjado, então restrinja também a porta 6343 no firewall do servidor.
+
+Para testar sem um switch, ou reproduzir uma captura (`tcpdump -w captura.pcap udp port 6343`):
+```bash
+docker exec nettools_flows python -m app.flows.replay synthetic --agent 10.99.0.1 --seconds 180
+```
 
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
@@ -96,7 +104,7 @@ O `deploy.sh` gera automaticamente um certificado TLS autoassinado em `./certs/`
 Acesse:
 - **Frontend (HTTPS)**: `https://localhost`
 - **Frontend (HTTP, redireciona para HTTPS)**: `http://localhost:3000`
-- **API / Swagger**: `http://localhost:8000/docs`
+- **API / Swagger**: `http://localhost:8000/docs` (só a partir do próprio servidor, assim como o PostgreSQL)
 - **Syslog**: UDP/TCP na porta `5514`
 - **sFlow**: UDP na porta `6343`
 

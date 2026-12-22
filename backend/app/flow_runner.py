@@ -3,14 +3,14 @@ import logging
 import os
 import signal
 
-from app.database import Base, engine
 from app.flows.collector import run_flow_collector
+from app.schema import prepare_database
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 
 async def main() -> None:
-    Base.metadata.create_all(bind=engine)
+    prepare_database()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

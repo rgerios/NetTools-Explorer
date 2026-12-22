@@ -11,10 +11,16 @@ from app.collectors.config_collector import _diff_counts, _hash_config
 from app.crypto import encrypt_secret
 from app.models import (
     FlowRecord,
+    InterfaceTraffic,
+    KnownNetwork,
     MacEntry,
     ManualTopology,
     ManualTopologyEdge,
     ManualTopologyNode,
+    RollupState,
+    SflowExporter,
+    SflowExporterHour,
+    SflowInterface,
     Site,
     StpPortState,
     StpVlanInstance,
@@ -285,6 +291,50 @@ def _add_flows(db: Session, rng: random.Random, by_name: dict[str, Switch], now:
     db.bulk_insert_mappings(FlowRecord, rows)
 
 
+def _add_sflow_health(db: Session, rng: random.Random, by_name: dict[str, Switch], now: datetime) -> None:
+    """Counters next to sampled estimates for a day; one port is off on
+    purpose, as if its sampling rate were wrong in the switch."""
+    agents = [sw.ip_address for sw in by_name.values()]
+    for model in (SflowExporter, SflowExporterHour, SflowInterface):
+        db.query(model).filter(model.agent_ip.in_(agents)).delete(synchronize_session=False)
+    traffic = []
+    for sw in by_name.values():
+        if "-ACC-" not in sw.name:
+            continue
+        db.add(SflowExporter(agent_ip=sw.ip_address, source_ip=sw.ip_address, first_seen=now - timedelta(days=3), last_seen=now,
+                             last_flow_at=now, last_counter_at=now, sampling_rate=2048))
+        for h in range(24):
+            lost = rng.randint(20, 60) if sw.name == "SW-CLIN-ACC-02" else 0
+            db.add(SflowExporterHour(agent_ip=sw.ip_address, hour=now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=h),
+                                     datagrams=1800, lost=lost, flow_samples=5200, counter_samples=2400, agent_drops=0, restarts=0))
+        ports = db.query(SwitchPort).filter(SwitchPort.switch_id == sw.id, SwitchPort.status == "up").order_by(SwitchPort.id).all()
+        chosen = [p for p in ports if p.is_uplink][:2] + [p for p in ports if not p.is_uplink][:5]
+        for index, p in enumerate(chosen, 1):
+            i = SflowInterface(agent_ip=sw.ip_address, if_index=index, name=p.name, name_source="mac", speed_bps=10**9, oper_up=True,
+                               role_auto="internal" if p.is_uplink else "access", last_counter_at=now, last_ingress_at=now)
+            db.add(i)
+            db.flush()
+            base = 4e8 if p.is_uplink else rng.uniform(5e6, 6e7)
+            wrong = sw.name == "SW-HOSP-ACC-02" and index == 2
+            for step in range(24 * 12):
+                ts = (now - timedelta(minutes=5 * step)).replace(second=0, microsecond=0)
+                hour = (ts.hour - 3) % 24
+                load = max(0.05, math.sin((hour - 7) / 12 * math.pi)) if 7 <= hour <= 19 else 0.05
+                inside, outside = (int(base * load * rng.uniform(0.7, 1.3) * share * 60 / 8) for share in (1, 0.6))
+                samples = max(20, inside // 900 // 2048)
+                estimate = int(inside * rng.gauss(1, 0.1) * (0.5 if wrong else 1))
+                traffic.append(dict(interface_id=i.id, resolution=60, bucket=ts, counter_seconds=60.0, in_bytes=inside, out_bytes=outside,
+                                    in_packets=inside // 900, out_packets=outside // 900, errors=0, discards=0,
+                                    max_in_bps=inside * 8 / 60, max_out_bps=outside * 8 / 60,
+                                    est_in_bytes=estimate, est_out_bytes=0, check_bytes=estimate, check_samples=samples,
+                                    in_samples=samples, out_samples=0))
+    db.bulk_insert_mappings(InterfaceTraffic, traffic)
+    db.query(RollupState).delete()  # aggregate again from the first demo record
+    for cidr, name, critical in (("10.0.0.0/24", "Servidores", False), ("10.0.0.20/32", "PACS", True)):
+        if not db.query(KnownNetwork.id).filter(KnownNetwork.cidr == cidr).first():
+            db.add(KnownNetwork(cidr=cidr, name=name, critical=critical))
+
+
 def seed_demo(db: Session) -> None:
     rng = random.Random(42)
     now = datetime.utcnow()
@@ -318,6 +368,7 @@ def seed_demo(db: Session) -> None:
     _add_syslogs(db, rng, by_name, now)
     db.flush()
     _add_flows(db, rng, by_name, now)
+    _add_sflow_health(db, rng, by_name, now)
 
     diagram = ManualTopology(name="Topologia Geral (Demo)")
     db.add(diagram)

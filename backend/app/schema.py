@@ -1,0 +1,40 @@
+"""Creates and upgrades the database schema. Every container runs it at start."""
+
+from sqlalchemy import text
+
+from app.database import Base, engine
+from app import models  # noqa: F401  (registers the tables)
+
+# create_all() never alters existing tables, so columns added to them after a
+# deployment already exists have to be added here.
+_COLUMNS = (
+    ("switch_metrics", "reachable BOOLEAN"),
+    ("automation_settings", "flow_retention_days INTEGER DEFAULT 30"),
+    ("automation_settings", "flow_5m_retention_days INTEGER NOT NULL DEFAULT 90"),
+    ("automation_settings", "flow_1h_retention_days INTEGER NOT NULL DEFAULT 395"),
+    ("automation_settings", "sflow_silent_minutes INTEGER NOT NULL DEFAULT 10"),
+    ("flow_records", "output_if BIGINT"),
+    ("flow_records", "tcp_flags INTEGER"),
+    ("flow_records", "syn_packets BIGINT NOT NULL DEFAULT 0"),
+    ("flow_records", "counted BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("flow_records", "counted_switch BOOLEAN NOT NULL DEFAULT TRUE"),
+)
+_LOCK = 7_236_343
+
+
+def prepare_database() -> None:
+    with engine.begin() as conn:
+        # The containers start together; one upgrades while the others wait.
+        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK})
+        first_sflow_health = conn.execute(text("SELECT to_regclass('sflow_exporters') IS NULL")).scalar()
+        Base.metadata.create_all(bind=conn)
+        for table, column in _COLUMNS:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
+        if first_sflow_health:
+            # Exporters already in use before authorization existed stay accepted.
+            conn.execute(
+                text(
+                    "INSERT INTO sflow_exporters (agent_ip, authorized, first_seen, last_seen, last_flow_at, sampling_rate) "
+                    "SELECT agent_ip, TRUE, min(bucket), max(bucket), max(bucket), max(sampling_rate) FROM flow_records GROUP BY agent_ip"
+                )
+            )

@@ -3,14 +3,26 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, inspect, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.applog import log_event
 from app.collectors.switch_collector import collect_switch_data
 from app.database import SessionLocal
 from app.demo_data import is_demo_address
-from app.models import AppLog, AutomationSettings, FlowRecord, Switch, SwitchMetric, SyslogMessage
+from app.flows.inventory import sync_interfaces
+from app.flows.rollup import run_rollups
+from app.models import (
+    AppLog,
+    AutomationSettings,
+    FlowRecord,
+    FlowRollup,
+    InterfaceTraffic,
+    SflowExporterHour,
+    Switch,
+    SwitchMetric,
+    SyslogMessage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,12 +31,25 @@ MAX_PARALLEL_COLLECTIONS = 4
 CLEANUP_INTERVAL = timedelta(days=1)
 DELETE_BATCH = 10_000
 
-# Settings field with the number of days to keep (0 = forever) -> date column.
+ROLLUP_SECONDS = 60
+INTERFACE_SYNC_SECONDS = 600
+
+# Settings field with the number of days to keep (0 = forever) -> date columns,
+# each with the filter that picks its rows. The first one is shown on screen.
 RETENTION = {
-    "metrics_retention_days": SwitchMetric.recorded_at,
-    "syslog_retention_days": SyslogMessage.received_at,
-    "app_log_retention_days": AppLog.created_at,
-    "flow_retention_days": FlowRecord.bucket,
+    "metrics_retention_days": [(SwitchMetric.recorded_at, None)],
+    "syslog_retention_days": [(SyslogMessage.received_at, None)],
+    "app_log_retention_days": [(AppLog.created_at, None)],
+    "flow_retention_days": [(FlowRecord.bucket, None), (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 60)],
+    "flow_5m_retention_days": [
+        (FlowRollup.bucket, FlowRollup.resolution == 300),
+        (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 300),
+    ],
+    "flow_1h_retention_days": [
+        (FlowRollup.bucket, FlowRollup.resolution == 3600),
+        (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 3600),
+        (SflowExporterHour.hour, None),
+    ],
 }
 
 # Progress of the running collection; None when idle. The API runs in one process.
@@ -110,15 +135,17 @@ def run_cleanup() -> int:
         row = get_settings(db)
         limits = {field: getattr(row, field) for field in RETENTION}
         removed = 0
-        for field, column in RETENTION.items():
+        for field, column, condition in [(f, *target) for f, targets in RETENTION.items() for target in targets]:
             if limits[field] == 0:
                 continue
             model = column.class_
+            key = tuple(inspect(model).primary_key)
             cutoff = datetime.utcnow() - timedelta(days=limits[field])
+            old = column < cutoff if condition is None else and_(column < cutoff, condition)
             while True:
-                batch = select(model.id).where(column < cutoff).limit(DELETE_BATCH)
+                batch = select(*key).where(old).limit(DELETE_BATCH)
                 count = db.execute(
-                    delete(model).where(model.id.in_(batch)).execution_options(synchronize_session=False)
+                    delete(model).where(tuple_(*key).in_(batch)).execution_options(synchronize_session=False)
                 ).rowcount
                 db.commit()
                 removed += count
@@ -173,3 +200,27 @@ async def cleanup_loop() -> None:
             await asyncio.to_thread(run_cleanup)
 
     await _repeat("cleanup", step)
+
+
+async def rollup_loop() -> None:
+    async def step():
+        await asyncio.to_thread(run_rollups)
+        await asyncio.sleep(ROLLUP_SECONDS)
+
+    await _repeat("flow_rollup", step)
+
+
+def _sync_interfaces() -> None:
+    db = SessionLocal()
+    try:
+        sync_interfaces(db)
+    finally:
+        db.close()
+
+
+async def interface_sync_loop() -> None:
+    async def step():
+        await asyncio.to_thread(_sync_interfaces)
+        await asyncio.sleep(INTERFACE_SYNC_SECONDS)
+
+    await _repeat("sflow_interfaces", step)

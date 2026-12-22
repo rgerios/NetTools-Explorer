@@ -1,14 +1,15 @@
 """sFlow version 5 decoder (https://sflow.org/sflow_version_5.txt).
 
-Only what traffic analysis needs: flow samples (plain and expanded) with
-their sampled packet header, the sampled IPv4/IPv6 and Ethernet records some
-devices send instead, and the extended switch record for VLANs. Counter
-samples are skipped. All fields are big-endian XDR, padded to 4 bytes.
+Flow samples (plain and expanded) with their sampled packet header, the
+sampled IPv4/IPv6 and Ethernet records some devices send instead, and the
+extended switch record for VLANs; counter samples (plain and expanded) with
+the generic interface counters and the port name. All fields are big-endian
+XDR, padded to 4 bytes.
 """
 
 import ipaddress
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 ETH_IPV4 = 0x0800
@@ -30,6 +31,40 @@ class FlowSample:
     protocol: Optional[int] = None
     src_port: Optional[int] = None
     dst_port: Optional[int] = None
+    tcp_flags: int = 0
+    output_if: Optional[int] = None
+    # The interface that took the sample: equal to input_if on ingress
+    # sampling, to output_if on egress sampling.
+    source_if: Optional[int] = None
+    drops: int = 0
+
+
+@dataclass
+class CounterSample:
+    """Cumulative interface counters. None means the device does not count it."""
+
+    if_index: int
+    name: Optional[str] = None
+    speed_bps: Optional[int] = None
+    oper_up: Optional[bool] = None
+    in_octets: Optional[int] = None
+    out_octets: Optional[int] = None
+    in_packets: tuple = ()  # unicast, multicast, broadcast
+    out_packets: tuple = ()
+    in_errors: Optional[int] = None
+    out_errors: Optional[int] = None
+    in_discards: Optional[int] = None
+    out_discards: Optional[int] = None
+
+
+@dataclass
+class Datagram:
+    agent_ip: str
+    sub_agent: int
+    sequence: int
+    uptime_ms: int
+    flows: list[FlowSample] = field(default_factory=list)
+    counters: list[CounterSample] = field(default_factory=list)
 
 
 class _Reader:
@@ -42,6 +77,9 @@ class _Reader:
         (v,) = struct.unpack_from(">I", self.data, self.pos)
         self.pos += 4
         return v
+
+    def u64(self) -> int:
+        return self.u32() << 32 | self.u32()
 
     def raw(self, n: int) -> bytes:
         if self.pos + n > self.end:
@@ -76,6 +114,8 @@ def _mac(b: bytes) -> str:
 def _ports(sample: FlowSample, l4: bytes) -> None:
     if sample.protocol in (6, 17) and len(l4) >= 4:
         sample.src_port, sample.dst_port = struct.unpack_from(">HH", l4, 0)
+    if sample.protocol == 6 and len(l4) >= 14:
+        sample.tcp_flags = l4[13]
 
 
 def _decode_ip(sample: FlowSample, ethertype: int, pkt: bytes) -> None:
@@ -119,9 +159,10 @@ def _decode_record(sample: FlowSample, fmt: int, r: _Reader) -> None:
         elif header_protocol == 12:  # IPv6
             _decode_ip(sample, ETH_IPV6, header)
     elif fmt == 2:  # Ethernet frame data
-        sample.frame_length = sample.frame_length or r.u32()
-        sample.src_mac = sample.src_mac or _mac(r.raw(6))
-        sample.dst_mac = sample.dst_mac or _mac(r.raw(6))
+        length, src_mac, dst_mac = r.u32(), _mac(r.raw(6)), _mac(r.raw(6))
+        sample.frame_length = sample.frame_length or length
+        sample.src_mac = sample.src_mac or src_mac
+        sample.dst_mac = sample.dst_mac or dst_mac
     elif fmt in (3, 4) and sample.src_ip is None:  # sampled IPv4 / IPv6
         length, sample.protocol = r.u32(), r.u32()
         size = 4 if fmt == 3 else 16
@@ -130,6 +171,8 @@ def _decode_record(sample: FlowSample, fmt: int, r: _Reader) -> None:
         src_port, dst_port = r.u32(), r.u32()
         if sample.protocol in (6, 17):
             sample.src_port, sample.dst_port = src_port, dst_port
+        if sample.protocol == 6:
+            sample.tcp_flags = r.u32() & 0xFF
         sample.frame_length = sample.frame_length or length
     elif fmt == 1001:  # extended switch
         src_vlan = r.u32()
@@ -141,39 +184,86 @@ def _interface(value: int) -> Optional[int]:
     return value if value >> 30 == 0 and value else None
 
 
-def parse_datagram(data: bytes) -> list[FlowSample]:
-    """Return the flow samples in one datagram. Raises ValueError if malformed."""
+def _source_interface(kind: int, index: int) -> Optional[int]:
+    # Type 0 is an ifIndex; the others are VLANs and physical entities.
+    return index if kind == 0 and index else None
+
+
+def _known(value: int, bits: int = 32) -> Optional[int]:
+    # All ones is how an agent says it does not keep that counter.
+    return None if value == (1 << bits) - 1 else value
+
+
+def _decode_counter_record(c: CounterSample, fmt: int, r: _Reader) -> None:
+    if fmt == 1:  # generic interface counters
+        c.if_index = r.u32() or c.if_index
+        r.u32()  # ifType
+        c.speed_bps = _known(r.u64(), 64) or None
+        r.u32()  # duplex
+        status = r.u32()
+        c.oper_up = bool(status & 2)
+        c.in_octets = _known(r.u64(), 64)
+        c.in_packets = (_known(r.u32()), _known(r.u32()), _known(r.u32()))
+        c.in_discards, c.in_errors = _known(r.u32()), _known(r.u32())
+        r.u32()  # unknown protocols
+        c.out_octets = _known(r.u64(), 64)
+        c.out_packets = (_known(r.u32()), _known(r.u32()), _known(r.u32()))
+        c.out_discards, c.out_errors = _known(r.u32()), _known(r.u32())
+    elif fmt == 1005:  # port name
+        c.name = r.opaque().decode("utf-8", "replace").replace("\x00", "").strip()[:64] or None
+
+
+def _records(body: _Reader, decode, target) -> None:
+    for _ in range(body.u32()):
+        tag = body.u32()
+        record = body.sub(body.u32())
+        if tag >> 12 == 0:
+            try:
+                decode(target, tag & 0xFFF, record)
+            except ValueError:
+                pass  # keep what the other records gave
+
+
+def parse_datagram(data: bytes) -> Datagram:
+    """Decode one datagram. Raises ValueError if malformed."""
     r = _Reader(data)
     if r.u32() != 5:
         raise ValueError("not sFlow v5")
-    agent_ip = r.address()
-    r.u32(), r.u32(), r.u32()  # sub-agent, sequence, uptime
-    samples: list[FlowSample] = []
+    out = Datagram(agent_ip=r.address(), sub_agent=r.u32(), sequence=r.u32(), uptime_ms=r.u32())
     for _ in range(r.u32()):
         tag = r.u32()
         body = r.sub(r.u32())
         enterprise, fmt = tag >> 12, tag & 0xFFF
-        if enterprise != 0 or fmt not in (1, 3):
+        if enterprise != 0 or fmt not in (1, 2, 3, 4):
             continue
         body.u32()  # sequence
-        if fmt == 1:
-            body.u32()  # source id
-            rate, _, _ = body.u32(), body.u32(), body.u32()
-            input_if, _ = _interface(body.u32()), body.u32()
+        if fmt in (1, 2):
+            source = body.u32()
+            source_if = _source_interface(source >> 24, source & 0xFFFFFF)
         else:
-            body.u32(), body.u32()  # source id type, index
-            rate, _, _ = body.u32(), body.u32(), body.u32()
-            in_format, in_value = body.u32(), body.u32()
-            body.u32(), body.u32()
+            source_if = _source_interface(body.u32(), body.u32())
+        if fmt in (2, 4):
+            counter = CounterSample(if_index=source_if or 0)
+            _records(body, _decode_counter_record, counter)
+            if counter.if_index:
+                out.counters.append(counter)
+            continue
+        rate, _, drops = body.u32(), body.u32(), body.u32()
+        if fmt == 1:
+            input_if, output_if = _interface(body.u32()), _interface(body.u32())
+        else:
+            in_format, in_value, out_format, out_value = body.u32(), body.u32(), body.u32(), body.u32()
             input_if = in_value if in_format == 0 and in_value else None
-        sample = FlowSample(agent_ip=agent_ip, sampling_rate=max(rate, 1), input_if=input_if, frame_length=0)
-        for _ in range(body.u32()):
-            rtag = body.u32()
-            record = body.sub(body.u32())
-            if rtag >> 12 == 0:
-                try:
-                    _decode_record(sample, rtag & 0xFFF, record)
-                except ValueError:
-                    pass  # keep what the other records gave
-        samples.append(sample)
-    return samples
+            output_if = out_value if out_format == 0 and out_value else None
+        sample = FlowSample(
+            agent_ip=out.agent_ip,
+            sampling_rate=max(rate, 1),
+            input_if=input_if,
+            output_if=output_if,
+            source_if=source_if,
+            drops=drops,
+            frame_length=0,
+        )
+        _records(body, _decode_record, sample)
+        out.flows.append(sample)
+    return out

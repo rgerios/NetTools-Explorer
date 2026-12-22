@@ -324,7 +324,7 @@ class UserOut(BaseModel):
     created_at: datetime
 
 
-RetentionDays = Literal[0, 30, 60, 90, 180, 365]
+RetentionDays = Literal[0, 30, 60, 90, 180, 365, 395]
 
 
 class AutomationIn(BaseModel):
@@ -334,3 +334,6 @@ class AutomationIn(BaseModel):
     syslog_retention_days: RetentionDays
     app_log_retention_days: RetentionDays
     flow_retention_days: RetentionDays
+    flow_5m_retention_days: RetentionDays
+    flow_1h_retention_days: RetentionDays
+    sflow_silent_minutes: int = Field(ge=3, le=1440)

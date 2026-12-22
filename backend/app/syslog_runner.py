@@ -3,7 +3,7 @@ import logging
 import signal
 
 from app.config import settings
-from app.database import Base, engine
+from app.schema import prepare_database
 from app.syslog.server import start_syslog_servers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -11,7 +11,7 @@ logger = logging.getLogger("syslog_runner")
 
 
 async def main() -> None:
-    Base.metadata.create_all(bind=engine)
+    prepare_database()
     udp_transport, tcp_server = await start_syslog_servers(
         settings.syslog_udp_port, settings.syslog_tcp_port
     )

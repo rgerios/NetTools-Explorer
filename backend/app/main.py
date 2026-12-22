@@ -6,16 +6,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import text
 
 from app.auth import hash_password
-from app.automation import cleanup_loop, collection_loop
+from app.automation import cleanup_loop, collection_loop, interface_sync_loop, rollup_loop
 from app.collectors.config_monitor import config_snapshot_loop
 from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal
 from app.models import AutomationSettings, Site, User
-from app.routers import auth, automation, flows, insights, logs, manual_topology, sites, switches, syslogs, users
+from app.routers import auth, automation, flows, insights, logs, manual_topology, sflow, sites, switches, syslogs, users
+from app.schema import prepare_database
 from app.syslog.server import start_syslog_servers
 
 
@@ -43,14 +43,6 @@ def _seed_admin_user(db) -> None:
     print("=" * 60)
 
 
-def _add_missing_columns() -> None:
-    """create_all() never alters existing tables, so columns added to them
-    after a deployment already exists have to be added here."""
-    with engine.begin() as conn:
-        conn.execute(text("ALTER TABLE switch_metrics ADD COLUMN IF NOT EXISTS reachable BOOLEAN"))
-        conn.execute(text("ALTER TABLE automation_settings ADD COLUMN IF NOT EXISTS flow_retention_days INTEGER DEFAULT 30"))
-
-
 def _seed_defaults() -> None:
     db = SessionLocal()
     try:
@@ -69,8 +61,7 @@ def _seed_defaults() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    _add_missing_columns()
+    prepare_database()
     _seed_defaults()
     udp_transport = None
     tcp_server = None
@@ -80,7 +71,9 @@ async def lifespan(app: FastAPI):
         )
     ping_task = asyncio.create_task(ping_monitor_loop(interval_seconds=60))
     config_task = asyncio.create_task(config_snapshot_loop(interval_seconds=86400))
-    automation_tasks = [asyncio.create_task(collection_loop()), asyncio.create_task(cleanup_loop())]
+    automation_tasks = [
+        asyncio.create_task(loop()) for loop in (collection_loop, cleanup_loop, rollup_loop, interface_sync_loop)
+    ]
     yield
     for task in automation_tasks:
         task.cancel()
@@ -117,6 +110,7 @@ app.include_router(users.router)
 app.include_router(logs.router)
 app.include_router(automation.router)
 app.include_router(flows.router)
+app.include_router(sflow.router)
 
 
 @app.get("/api/health")
