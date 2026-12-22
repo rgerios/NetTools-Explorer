@@ -93,7 +93,7 @@ interface range ethernet 1/1/1-1/1/48
           ],
           [
             'Dell OS6 (N-Series)',
-            `sflow 1 destination owner nettools timeout eternal
+            `sflow 1 destination owner nettools timeout 2147483647
 sflow 1 destination <IP_DO_SERVIDOR> 6343
 interface range gigabitethernet 1/0/1-48
  sflow 1 sampling 4096
