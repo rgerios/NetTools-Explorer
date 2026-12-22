@@ -7,6 +7,7 @@ from sqlalchemy import distinct, func
 from sqlalchemy.orm import Session
 
 from app.flows.inventory import NetworkNames
+from app.flows.names import AppNames, host_names
 from app.models import FlowRecord, SflowInterface
 
 TOP = 5
@@ -22,7 +23,7 @@ def _pct(part: float, total: float) -> float:
 
 
 def collect(db: Session, interface: SflowInterface, metric: str, since: datetime, until: datetime) -> dict[str, Any]:
-    from app.analytics.flows import locate, service_label
+    from app.analytics.flows import locate
 
     side = FlowRecord.input_if if metric.startswith("in") else FlowRecord.output_if
     q = db.query(FlowRecord).filter(
@@ -40,22 +41,26 @@ def collect(db: Session, interface: SflowInterface, metric: str, since: datetime
     if not samples:
         return {"samples": 0}
     total = float(total_bytes if weight is size else total_packets)
-    names = NetworkNames(db)
+    networks, apps = NetworkNames(db), AppNames(db)
     by_mac, by_ip = locate(db)
+
+    known: dict[str, str] = {}
 
     def host(ip: str, mac: Optional[str]) -> dict[str, Any]:
         place = by_ip.get(ip) or by_mac.get(mac or "")
         if place and place["uplink"]:
             place = None
-        network = names.find(ip)
+        network = networks.find(ip)
         return {
             "ip": ip,
-            "name": (network["name"] if network and network["host"] else None) or (place or {}).get("device"),
+            "name": known.get(ip) or (place or {}).get("device"),
             "place": f"{place['switch_name']} {place['port']}" if place else network["name"] if network and not network["host"] else None,
         }
 
     def ranked(column, mac):
         rows = q.with_entities(column, func.max(mac), weight).group_by(column).order_by(weight.desc()).limit(TOP)
+        rows = rows.all()
+        known.update(host_names(db, [ip for ip, _, _ in rows]))
         return [{**host(ip, m), "pct": _pct(float(w), total)} for ip, m, w in rows if ip != "outros"]
 
     ports = q.with_entities(FlowRecord.protocol, FlowRecord.service_port, weight).group_by(FlowRecord.protocol, FlowRecord.service_port)
@@ -69,10 +74,10 @@ def collect(db: Session, interface: SflowInterface, metric: str, since: datetime
         "sources": ranked(FlowRecord.src_ip, FlowRecord.src_mac),
         "destinations": ranked(FlowRecord.dst_ip, FlowRecord.dst_mac),
         "services": [
-            {"label": service_label(p, port), "pct": _pct(float(w), total)} for p, port, w in ports.order_by(weight.desc()).limit(TOP)
+            {"label": apps.label(p, port), "pct": _pct(float(w), total)} for p, port, w in ports.order_by(weight.desc()).limit(TOP)
         ],
         "conversations": [
-            {"src": a, "dst": b, "service": service_label(p, port), "pct": _pct(float(w), total)}
+            {"src": a, "dst": b, "service": apps.label(p, port), "pct": _pct(float(w), total)}
             for a, b, p, port, w in talks.order_by(weight.desc()).limit(TOP)
             if a != "outros"
         ],

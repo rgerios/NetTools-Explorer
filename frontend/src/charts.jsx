@@ -157,11 +157,22 @@ function useZoom(data, bucketSeconds, indexAt) {
   };
 }
 
-function ZoomReset({ onClick }) {
+function ZoomActions({ onReset, onRange }) {
   return (
-    <button onClick={onClick} className="absolute right-1 top-0 z-10 chip-pill bg-white dark:bg-slate-800 font-semibold hover:border-emerald-400 transition">
-      Ver período todo
-    </button>
+    <div className="absolute right-3 top-0 z-10 flex gap-1.5">
+      {onRange && (
+        <button type="button" onClick={onRange} className="px-2.5 py-1 rounded-full btn-primary text-white text-[11px] font-semibold">
+          Ver quem usou
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onReset}
+        className="px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-600 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+      >
+        Ver tudo
+      </button>
+    </div>
   );
 }
 
@@ -213,8 +224,9 @@ function LatestMarker({ x, y, color, text }) {
   );
 }
 
-/** `band` names the keys with the usual value and the alert limit of each point. */
-export function TimeSeries({ data, lines, band, bucketSeconds, unit = '', height = 230, domain }) {
+/** `onRange(from, to)` offers the zoomed interval, in epoch seconds.
+ *  `band` names the keys with the usual value and the alert limit of each point. */
+export function TimeSeries({ data, lines, band, bucketSeconds, unit = '', height = 230, domain, onRange }) {
   const [ref, width] = useWidth();
   const id = useId().replace(/:/g, '');
   const plotWidth = width - PAD.left - PAD.right;
@@ -231,7 +243,7 @@ export function TimeSeries({ data, lines, band, bucketSeconds, unit = '', height
 
   return (
     <div ref={ref} className="relative" style={{ height }}>
-      {zoomed && <ZoomReset onClick={reset} />}
+      {zoomed && <ZoomActions onReset={reset} onRange={onRange && (() => onRange(view[0].t, view[view.length - 1].t + bucketSeconds))} />}
       {values.length === 0 ? (
         <div className="h-full flex items-center justify-center text-xs text-slate-400">Sem dados no período</div>
       ) : (
@@ -285,7 +297,7 @@ export function TimeSeries({ data, lines, band, bucketSeconds, unit = '', height
                 })
                 .reverse()}
             </g>
-            {hover == null && last >= 0 && (
+            {hover == null && !zoomed && last >= 0 && (
               <LatestMarker x={x(last)} y={y(view[last][main.key])} color={main.color} text={`${formatNumber(view[last][main.key])}${unit}`} />
             )}
             {drag && <rect x={x(drag[0])} y={PAD.top} width={x(drag[1]) - x(drag[0])} height={baseline - PAD.top} className="viz-select" />}
@@ -321,13 +333,14 @@ export function TimeSeries({ data, lines, band, bucketSeconds, unit = '', height
   );
 }
 
-export function StackedBars({ data, series, bucketSeconds, height = 200, format = (v) => v }) {
+/** `line` is an optional { key, label } drawn over the bars, for comparison. */
+export function StackedBars({ data, series, line, bucketSeconds, height = 200, format = (v) => v, onRange }) {
   const [ref, width] = useWidth();
   const id = useId().replace(/:/g, '');
   const plotWidth = width - PAD.left - PAD.right;
   const { view, zoomed, hover, drag, reset, handlers } = useZoom(data, bucketSeconds, (px, n) => Math.floor(((px - PAD.left) / plotWidth) * n));
   const totals = view.map((d) => series.reduce((sum, s) => sum + d[s.key], 0));
-  const max = niceMax(Math.max(...totals, 0));
+  const max = niceMax(Math.max(...totals, ...(line ? view.map((d) => d[line.key]) : []), 0));
   const baseline = height - PAD.bottom;
   const slot = plotWidth / view.length;
   const barWidth = Math.max(2, Math.min(26, slot * 0.76));
@@ -335,7 +348,7 @@ export function StackedBars({ data, series, bucketSeconds, height = 200, format 
 
   return (
     <div ref={ref} className="relative" style={{ height }}>
-      {zoomed && <ZoomReset onClick={reset} />}
+      {zoomed && <ZoomActions onReset={reset} onRange={onRange && (() => onRange(view[0].t, view[view.length - 1].t + bucketSeconds))} />}
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={`${series.map((s) => s.label).join(', ')} por intervalo`} {...handlers}>
           <defs>
@@ -375,6 +388,7 @@ export function StackedBars({ data, series, bucketSeconds, height = 200, format 
               </g>
             );
           })}
+          {line && <path d={linePath(view.map((d, i) => [x(i), PAD.top + (baseline - PAD.top) * (1 - d[line.key] / max)]))} className="viz-reference" />}
           {drag && <rect x={PAD.left + slot * drag[0]} y={PAD.top} width={slot * (drag[1] - drag[0] + 1)} height={baseline - PAD.top} className="viz-select" />}
         </svg>
       )}
@@ -383,15 +397,15 @@ export function StackedBars({ data, series, bucketSeconds, height = 200, format 
           x={x(hover)}
           width={width}
           title={fullTime(view[hover].t)}
-          rows={series.map((s) => ({ label: s.label, color: s.color, value: format(view[hover][s.key]) }))}
+          rows={[...series, ...(line ? [{ ...line, color: 'var(--viz-reference)' }] : [])].map((s) => ({ label: s.label, color: s.color, value: format(view[hover][s.key]) }))}
         />
       )}
     </div>
   );
 }
 
-export function ChartHint() {
-  return <p className="mt-2 text-[10.5px] text-slate-400">Arraste sobre o gráfico para ampliar um intervalo.</p>;
+export function ChartHint({ children }) {
+  return <p className="mt-2 text-[10.5px] text-slate-400">{children || 'Arraste sobre o gráfico para ampliar um intervalo.'}</p>;
 }
 
 /** Card with a big number and a glowing trend that bleeds to the card edges. */

@@ -13,8 +13,9 @@ const PERIODS = [
   { value: 720, label: '30 dias' },
 ];
 
-/** Traffic of one interface. With one direction selected, shows what is usual for each hour. */
-export default function LinkChart({ interfaceId, name, place, authFetch, direction = 'both' }) {
+/** `onUsage(filter)` opens who used the link in the selected interval.
+ *  Traffic of one interface. With one direction selected, shows what is usual for each hour. */
+export default function LinkChart({ interfaceId, name, place, authFetch, onUsage, direction = 'both' }) {
   const [hours, setHours] = useState(24);
   const [side, setSide] = useState(direction);
   const [data, setData] = useState(null);
@@ -59,8 +60,8 @@ export default function LinkChart({ interfaceId, name, place, authFetch, directi
         )}
         {data?.learned && !band && <span className="text-xs text-slate-500 dark:text-slate-400">Escolha entrada ou saída para comparar com o normal</span>}
       </div>
-      {data ? <TimeSeries data={data.series} lines={lines} band={band} bucketSeconds={data.bucket_seconds} unit=" Mbit/s" /> : <div className="h-[230px]" />}
-      <ChartHint />
+      {data ? <TimeSeries data={data.series} lines={lines} band={band} bucketSeconds={data.bucket_seconds} unit=" Mbit/s" onRange={onUsage && ((from, to) => onUsage({ interfaceId, direction: side, start: from, end: to }))} /> : <div className="h-[230px]" />}
+      <ChartHint>{onUsage && 'Arraste sobre um pico para ampliar e ver quem usou o link.'}</ChartHint>
     </Panel>
   );
 }

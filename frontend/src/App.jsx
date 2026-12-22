@@ -47,7 +47,7 @@ import {
 import AlertsView from './AlertsView';
 import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
-import FlowsView from './FlowsView';
+import FlowsView, { FLOW_FILTER } from './FlowsView';
 import InsightsView from './InsightsView';
 import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
@@ -160,7 +160,11 @@ export default function App() {
 
   const [topology, setTopology] = useState({ nodes: [], edges: [] });
   const [insightsSwitchId, setInsightsSwitchId] = useState('');
-  const [flowsIp, setFlowsIp] = useState('');
+  const [flowFilter, setFlowFilter] = useState(FLOW_FILTER);
+  const showUsage = (filter) => {
+    setFlowFilter({ ...FLOW_FILTER, ...filter });
+    setTab('flows');
+  };
   const [macQuery, setMacQuery] = useState('');
   const [macResults, setMacResults] = useState([]);
   const [syslogs, setSyslogs] = useState([]);
@@ -2298,21 +2302,18 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} ip={flowsIp} onIp={setFlowsIp} />}
+        {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} sites={sites} filter={flowFilter} onFilter={setFlowFilter} />}
 
         {tab === 'alerts' && (
           <AlertsView
             authFetch={authFetch}
             isAdmin={isAdmin}
             switches={switches}
-            onIp={(value) => {
-              setFlowsIp(value);
-              setTab('flows');
-            }}
+            onUsage={showUsage}
           />
         )}
 
-        {tab === 'sflow' && <SflowView authFetch={authFetch} isAdmin={isAdmin} />}
+        {tab === 'sflow' && <SflowView authFetch={authFetch} isAdmin={isAdmin} sites={sites} onUsage={showUsage} />}
 
         {tab === 'automation' && <AutomationView authFetch={authFetch} isAdmin={isAdmin} />}
 

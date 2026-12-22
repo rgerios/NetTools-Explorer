@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import hash_password
-from app.automation import cleanup_loop, collection_loop, interface_sync_loop, rollup_loop
+from app.automation import cleanup_loop, collection_loop, dns_loop, interface_sync_loop, rollup_loop
 from app.collectors.config_monitor import config_snapshot_loop
 from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
@@ -72,7 +72,7 @@ async def lifespan(app: FastAPI):
     ping_task = asyncio.create_task(ping_monitor_loop(interval_seconds=60))
     config_task = asyncio.create_task(config_snapshot_loop(interval_seconds=86400))
     automation_tasks = [
-        asyncio.create_task(loop()) for loop in (collection_loop, cleanup_loop, rollup_loop, interface_sync_loop)
+        asyncio.create_task(loop()) for loop in (collection_loop, cleanup_loop, rollup_loop, interface_sync_loop, dns_loop)
     ]
     yield
     for task in automation_tasks:

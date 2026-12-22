@@ -276,19 +276,19 @@ def _add_flows(db: Session, rng: random.Random, by_name: dict[str, Switch], now:
                 for src, dst, smac, amount in ((ip, server, mac, b // 8), (server, ip, None, b)):
                     rows.append(dict(bucket=ts, switch_id=sw.id, agent_ip=sw.ip_address, src_ip=src, dst_ip=dst,
                                      protocol=proto, service_port=port, vlan=vlan, src_mac=smac, dst_mac=None if smac else mac,
-                                     input_if=None, bytes=amount, packets=max(1, amount // 900), samples=max(1, amount // 900 // 2048),
+                                     input_if=3 if smac else 1, output_if=1 if smac else 3, bytes=amount, packets=max(1, amount // 900), samples=max(1, amount // 900 // 2048),
                                      sampling_rate=2048))
         if 1 <= local_hour <= 3:  # nightly PACS backup
             rows.append(dict(bucket=ts, switch_id=by_name["SW-HOSP-DIST-01"].id, agent_ip=by_name["SW-HOSP-DIST-01"].ip_address,
                              src_ip="10.0.0.20", dst_ip="10.0.0.50", protocol=6, service_port=445, vlan=30, src_mac=None, dst_mac=None,
-                             input_if=None, bytes=int(6e9 * rng.uniform(0.8, 1.2)), packets=4_000_000, samples=2000, sampling_rate=2048))
+                             input_if=None, output_if=None, bytes=int(6e9 * rng.uniform(0.8, 1.2)), packets=4_000_000, samples=2000, sampling_rate=2048))
     scanner_sw, scanner_ip, scanner_mac, _ = hosts[min(5, len(hosts) - 1)]
     for minute in range(40):
         ts = (now - timedelta(minutes=minute + 5)).replace(second=0, microsecond=0)
         for port in rng.sample(range(1, 1024), 3):
             rows.append(dict(bucket=ts, switch_id=scanner_sw.id, agent_ip=scanner_sw.ip_address, src_ip=scanner_ip,
                              dst_ip=f"10.0.0.{rng.randint(2, 60)}", protocol=6, service_port=port, vlan=10, src_mac=scanner_mac,
-                             dst_mac=None, input_if=None, bytes=60 * 2048, packets=2048, samples=1, sampling_rate=2048))
+                             dst_mac=None, input_if=None, output_if=None, bytes=60 * 2048, packets=2048, samples=1, sampling_rate=2048))
     db.bulk_insert_mappings(FlowRecord, rows)
 
 

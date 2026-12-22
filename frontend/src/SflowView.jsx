@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, CircleHelp, Pencil, RadioTower, Star, Trash2, VolumeX, X } from 'lucide-react';
 import LinkChart from './LinkChart';
+import { AppRules, DnsNames } from './NamesPanels';
 import { formatNumber } from './charts';
 import { BTN, CARD, PageHeader, Panel, Segmented, StatPill } from './ui';
 
@@ -15,7 +16,7 @@ const HEAD = 'pb-2 pr-3 font-medium';
 
 const when = (value) => (value ? new Date(`${value}Z`).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
 const int = (v) => formatNumber(v, 0);
-const EMPTY = { cidr: '', name: '', critical: false };
+const EMPTY = { cidr: '', name: '', site_id: '', critical: false };
 
 function rate(bps) {
   if (bps == null) return '–';
@@ -231,7 +232,7 @@ function Interfaces({ rows, period, onPeriod, isAdmin, selected, onSelect, onSav
   );
 }
 
-function Networks({ request, isAdmin }) {
+function Networks({ request, isAdmin, sites }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState('');
@@ -255,7 +256,8 @@ function Networks({ request, isAdmin }) {
   };
   const save = async (e) => {
     e.preventDefault();
-    const { id, ...body } = form;
+    const { id, ...fields } = form;
+    const body = { ...fields, site_id: fields.site_id ? Number(fields.site_id) : null };
     if (await run(id ? `/networks/${id}` : '/networks', { method: id ? 'PUT' : 'POST', body })) setForm(EMPTY);
   };
 
@@ -265,6 +267,10 @@ function Networks({ request, isAdmin }) {
         <form onSubmit={save} className="flex flex-wrap items-center gap-2 mb-4">
           <input required value={form.cidr} onChange={(e) => setForm({ ...form, cidr: e.target.value })} placeholder="10.0.0.0/24" aria-label="Rede" className={`${INPUT} font-mono w-40`} />
           <input required value={form.name} maxLength={120} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nome" aria-label="Nome da rede" className={`${INPUT} w-52`} />
+          <select value={form.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })} aria-label="Localidade" className={INPUT}>
+            <option value="">Sem localidade</option>
+            {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
           <label className="flex items-center gap-1.5 text-xs">
             <input type="checkbox" checked={form.critical} onChange={(e) => setForm({ ...form, critical: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
             Crítico
@@ -282,10 +288,11 @@ function Networks({ request, isAdmin }) {
             <li key={n.id} className="py-2.5 flex items-center gap-3">
               <span className="font-semibold">{n.name}</span>
               <span className="font-mono text-slate-500 dark:text-slate-400">{n.cidr}</span>
+              {n.site_id && <span className="text-slate-500 dark:text-slate-400">{sites.find((s) => s.id === n.site_id)?.name}</span>}
               {n.critical && <State icon={Star} tone="warn">Crítico</State>}
               {isAdmin && (
                 <span className="ml-auto flex gap-1">
-                  <button onClick={() => setForm(n)} aria-label={`Editar ${n.name}`} className="p-1.5 text-slate-400 hover:text-emerald-600"><Pencil className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setForm({ ...n, site_id: n.site_id || '' })} aria-label={`Editar ${n.name}`} className="p-1.5 text-slate-400 hover:text-emerald-600"><Pencil className="w-3.5 h-3.5" /></button>
                   <button
                     onClick={() => window.confirm(`Remover ${n.name}?`) && run(`/networks/${n.id}`, { method: 'DELETE' })}
                     aria-label={`Remover ${n.name}`}
@@ -303,7 +310,7 @@ function Networks({ request, isAdmin }) {
   );
 }
 
-export default function SflowView({ authFetch, isAdmin }) {
+export default function SflowView({ authFetch, isAdmin, sites, onUsage }) {
   const [hours, setHours] = useState(1);
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -365,8 +372,12 @@ export default function SflowView({ authFetch, isAdmin }) {
             </Panel>
           )}
           <Interfaces rows={data.interfaces} period={hours} onPeriod={setHours} isAdmin={isAdmin} selected={current?.id} onSelect={setSelected} onSave={(i, body) => change(`/interfaces/${i.id}`, body)} />
-          {current && <LinkChart interfaceId={current.id} name={current.name || `ifIndex ${current.if_index}`} place={current.switch_name || current.agent_ip} authFetch={authFetch} />}
-          <Networks request={request} isAdmin={isAdmin} />
+          {current && <LinkChart interfaceId={current.id} name={current.name || `ifIndex ${current.if_index}`} place={current.switch_name || current.agent_ip} authFetch={authFetch} onUsage={onUsage} />}
+          <Networks request={request} isAdmin={isAdmin} sites={sites} />
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+            <AppRules request={request} isAdmin={isAdmin} />
+            <DnsNames request={request} isAdmin={isAdmin} />
+          </div>
         </>
       )}
     </div>

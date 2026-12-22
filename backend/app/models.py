@@ -378,6 +378,41 @@ class KnownNetwork(Base):
     critical: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class AppRule(Base):
+    """Application name for a range of ports, set by the user."""
+
+    __tablename__ = "app_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    protocol: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # 6 | 17 | NULL = both
+    port_from: Mapped[int] = mapped_column(Integer)
+    port_to: Mapped[int] = mapped_column(Integer)
+
+
+class DnsSettings(Base):
+    """Single row (id=1). Reverse DNS of the hosts seen in the traffic."""
+
+    __tablename__ = "dns_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    servers: Mapped[str] = mapped_column(String(255), default="")  # separated by spaces; empty = the system's
+    resolve_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    cache_hours: Mapped[int] = mapped_column(Integer, default=24)
+
+
+class HostName(Base):
+    """Cache of reverse DNS answers."""
+
+    __tablename__ = "host_names"
+
+    ip: Mapped[str] = mapped_column(String(45), primary_key=True)
+    name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(8))  # found | missing | failed
+    next_check_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class DetectionSettings(Base):
     """Single row (id=1). Every threshold of the anomaly detection."""
 

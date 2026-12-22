@@ -88,7 +88,7 @@ function heatHue(t) {
 const HEAT_CSS = `linear-gradient(90deg, ${HEAT.map(([t, h]) => `hsl(${h} 85% 50%) ${t * 100}%`).join(', ')})`;
 
 const shorten = (text, max) => (text.length <= max ? text : `${text.slice(0, Math.max(1, max - 1))}…`);
-const hostName = (h) => (h.network?.host && h.network.name) || h.location?.device || h.ip;
+const hostName = (h) => h.name || h.ip;
 
 function Bubbles({ hosts, active, onActive, onSelect }) {
   const [zoom, setZoom] = useState(1);
@@ -257,7 +257,7 @@ function arc(r, from, to) {
   return `M${x0.toFixed(1)},${y0.toFixed(1)}A${r},${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(1)},${y1.toFixed(1)}`;
 }
 
-function Disc({ data, active, onActive, onSelect }) {
+function Disc({ data, active, onActive, onSelect, onService }) {
   const ofHost = (kind) => (h) => ({ kind, id: `${kind}-${h.ip}`, label: h.ip, host: h, value: h.bytes });
   const items = {
     sources: data.top_sources.map(ofHost('source')),
@@ -292,7 +292,7 @@ function Disc({ data, active, onActive, onSelect }) {
               {list.map((it, i) => {
                 const r = R_OUT - i * ring;
                 const isActive = active?.id === it.id;
-                const select = () => it.host && onSelect(it.host.ip);
+                const select = () => (it.host ? onSelect(it.host.ip) : onService(it.service.key));
                 return (
                   <g
                     key={it.id}
@@ -382,7 +382,7 @@ function Details({ active, hosts, total }) {
   );
 }
 
-export default function FlowRadar({ data, onSelect }) {
+export default function FlowRadar({ data, onSelect, onService }) {
   const [mode, setMode] = useState('bubbles');
   const [active, setActive] = useState(null);
   const hosts = useMemo(() => data.hosts.map((h) => ({ ...h, group: h.location?.switch_name || OUTSIDE })), [data.hosts]);
@@ -409,7 +409,7 @@ export default function FlowRadar({ data, onSelect }) {
         {mode === 'bubbles' ? (
           <Bubbles hosts={hosts} active={active} onActive={setActive} onSelect={onSelect} />
         ) : (
-          <Disc data={data} active={active} onActive={setActive} onSelect={onSelect} />
+          <Disc data={data} active={active} onActive={setActive} onSelect={onSelect} onService={onService} />
         )}
         <div className="min-h-52" aria-live="polite">
           <Details active={active} hosts={hosts} total={data.totals.bytes} />

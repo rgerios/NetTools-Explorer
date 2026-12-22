@@ -36,6 +36,9 @@ docker exec nettools_flows python -m app.flows.replay synthetic --agent 10.99.0.
 ### Alertas de tráfego
 Aprende o volume normal de cada link por dia da semana e hora (mediana e MAD) e avisa quando ele fica acima disso, com os principais IPs, serviços e uma hipótese a verificar. O aprendizado leva 4 semanas de contadores sFlow; antes disso a tela mostra "em aprendizado". Sensibilidade, volume mínimo, fuso, feriados e manutenções são ajustados em **Monitoramento > Alertas**.
 
+### Quem está usando o link
+Em **Monitoramento > Tráfego**, arraste sobre um pico e clique em **Ver quem usou**. O recorte por período, link, localidade, VLAN, aplicação e host fica ativo enquanto você navega, e cada número é comparado com o dia ou a semana anterior. Os nomes vêm das redes cadastradas, dos vizinhos LLDP/CDP e do DNS reverso (por padrão, só de IPs internos). Regras de aplicação por porta e servidores DNS ficam em **Sistema > Coleta sFlow**.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 

@@ -656,3 +656,18 @@ h3 {
 .viz-band-expected {
   stroke-dasharray: 6 4;
 }
+
+/* The period being compared, over the bars. */
+:root {
+  --viz-reference: #334155;
+}
+.dark {
+  --viz-reference: #e2e8f0;
+}
+.viz-reference {
+  fill: none;
+  stroke: var(--viz-reference);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}

@@ -47,16 +47,22 @@ function Evidence({ evidence, onIp }) {
         </div>
       </div>
       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-        Percentuais estimados a partir de {formatNumber(evidence.samples, 0)} amostras. Clique em um IP para ver o tráfego dele.
+        Percentuais estimados a partir de {formatNumber(evidence.samples, 0)} amostras. Clique em um IP para ver o tráfego dele no link durante o alerta.
       </p>
     </>
   );
 }
 
-function AlertCard({ alert, expanded, onToggle, onIp, onJudge, authFetch, isAdmin }) {
+function AlertCard({ alert, expanded, onToggle, onUsage, onJudge, authFetch, isAdmin }) {
   const [linkId, setLinkId] = useState(alert.links[0].interface_id);
   const link = alert.links.find((k) => k.interface_id === linkId) || alert.links[0];
   const main = alert.links[0];
+  const usage = () => ({
+    interfaceId: link.interface_id,
+    direction: link.metric.split('_')[0],
+    start: Date.parse(`${link.started_at}Z`) / 1000,
+    end: (link.ended_at ? Date.parse(`${link.ended_at}Z`) : Date.now()) / 1000,
+  });
   const critical = alert.severity === 'critical';
   const Icon = critical ? AlertOctagon : AlertTriangle;
   return (
@@ -86,7 +92,7 @@ function AlertCard({ alert, expanded, onToggle, onIp, onJudge, authFetch, isAdmi
       </button>
       {expanded && (
         <div className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-700/60 space-y-5">
-          <Evidence evidence={alert.evidence} onIp={onIp} />
+          <Evidence evidence={alert.evidence} onIp={(ip) => onUsage({ ...usage(), ip })} />
           {alert.links.length > 1 && (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-xs tabular-nums">
@@ -117,7 +123,8 @@ function AlertCard({ alert, expanded, onToggle, onIp, onJudge, authFetch, isAdmi
               </table>
             </div>
           )}
-          <LinkChart interfaceId={link.interface_id} name={link.name} place={link.switch_name} direction={link.metric.split('_')[0]} authFetch={authFetch} />
+          <LinkChart interfaceId={link.interface_id} name={link.name} place={link.switch_name} direction={link.metric.split('_')[0]} authFetch={authFetch} onUsage={onUsage} />
+          <button onClick={() => onUsage(usage())} className={BTN.secondary}>Ver quem usou o link durante o alerta</button>
           {isAdmin && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Este tráfego era:</span>
@@ -282,7 +289,7 @@ function Learning({ learning }) {
   );
 }
 
-export default function AlertsView({ authFetch, isAdmin, switches, onIp }) {
+export default function AlertsView({ authFetch, isAdmin, switches, onUsage }) {
   const [status, setStatus] = useState('open');
   const [data, setData] = useState(null);
   const [expanded, setExpanded] = useState(null);
@@ -333,7 +340,7 @@ export default function AlertsView({ authFetch, isAdmin, switches, onIp }) {
             alert={a}
             expanded={expanded == null ? i === 0 && status === 'open' : expanded === a.id}
             onToggle={() => setExpanded((expanded == null ? i === 0 && status === 'open' : expanded === a.id) ? 0 : a.id)}
-            onIp={onIp}
+            onUsage={onUsage}
             onJudge={judge}
             authFetch={authFetch}
             isAdmin={isAdmin}

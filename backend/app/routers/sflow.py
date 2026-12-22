@@ -3,7 +3,8 @@ from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.analytics.environment import bucket_seconds_for
@@ -11,7 +12,8 @@ from app.auth import get_current_user, require_admin
 from app.database import get_db
 from app.detection.baseline import get_settings, learned
 from app.flows.monitoring import build_health, interface_series
-from app.models import KnownNetwork, SflowExporter, SflowInterface, Site, User
+from app.flows.names import dns_settings
+from app.models import AppRule, HostName, KnownNetwork, SflowExporter, SflowInterface, Site, User
 
 router = APIRouter(prefix="/api/sflow", tags=["sflow"])
 
@@ -40,6 +42,34 @@ class NetworkIn(BaseModel):
             return str(ipaddress.ip_network(v.strip(), strict=False))
         except ValueError:
             raise ValueError("rede inválida; use o formato 10.0.0.0/24")
+
+
+class AppRuleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    protocol: Optional[Literal[6, 17]] = None
+    port_from: int = Field(ge=1, le=65535)
+    port_to: int = Field(ge=1, le=65535)
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.port_to < self.port_from:
+            raise ValueError("a porta final precisa ser maior ou igual à inicial")
+        return self
+
+
+class DnsIn(BaseModel):
+    enabled: bool
+    servers: str = Field(max_length=255)
+    resolve_public: bool
+    cache_hours: int = Field(ge=1, le=720)
+
+    @field_validator("servers")
+    @classmethod
+    def _servers(cls, v: str) -> str:
+        try:
+            return " ".join(str(ipaddress.ip_address(p)) for p in v.replace(",", " ").split())
+        except ValueError:
+            raise ValueError("informe os servidores DNS pelo IP")
 
 
 def _get(db: Session, model, row_id: int):
@@ -123,3 +153,55 @@ def update_network(network_id: int, payload: NetworkIn, db: Session = Depends(ge
 def delete_network(network_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
     db.delete(_get(db, KnownNetwork, network_id))
     db.commit()
+
+
+def _rule_out(r: AppRule) -> dict:
+    return {f: getattr(r, f) for f in ("id", "name", "protocol", "port_from", "port_to")}
+
+
+def _save_rule(db: Session, row: AppRule, payload: AppRuleIn) -> dict:
+    for field, value in payload.model_dump().items():
+        setattr(row, field, value)
+    db.add(row)
+    db.commit()
+    return _rule_out(row)
+
+
+@router.get("/apps")
+def list_apps(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return [_rule_out(r) for r in db.query(AppRule).order_by(AppRule.name, AppRule.port_from)]
+
+
+@router.post("/apps", status_code=201)
+def create_app_rule(payload: AppRuleIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return _save_rule(db, AppRule(), payload)
+
+
+@router.put("/apps/{rule_id}")
+def update_app_rule(rule_id: int, payload: AppRuleIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return _save_rule(db, _get(db, AppRule, rule_id), payload)
+
+
+@router.delete("/apps/{rule_id}", status_code=204)
+def delete_app_rule(rule_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    db.delete(_get(db, AppRule, rule_id))
+    db.commit()
+
+
+@router.get("/dns")
+def read_dns(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    row = dns_settings(db)
+    counts = dict(db.query(HostName.status, func.count()).group_by(HostName.status).all())
+    return {**{f: getattr(row, f) for f in DnsIn.model_fields}, "counts": {k: counts.get(k, 0) for k in ("found", "missing", "failed")}}
+
+
+@router.put("/dns")
+def update_dns(payload: DnsIn, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    row = dns_settings(db)
+    if row.servers != payload.servers:
+        # Another server may know what the previous one did not.
+        db.query(HostName).filter(HostName.status != "found").delete()
+    for field, value in payload.model_dump().items():
+        setattr(row, field, value)
+    db.commit()
+    return read_dns(db, user)

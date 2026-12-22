@@ -76,18 +76,25 @@ class NetworkNames:
     """Finds the most specific known network of an address."""
 
     def __init__(self, db: Session):
+        self.cache: dict[str, Optional[dict]] = {}
         self.networks = sorted(
             ((ipaddress.ip_network(n.cidr), n) for n in db.query(KnownNetwork)), key=lambda x: x[0].prefixlen, reverse=True
         )
 
     def find(self, ip: str) -> Optional[dict]:
-        if not self.networks:
-            return None
+        if ip not in self.cache:
+            self.cache[ip] = self._find(ip) if self.networks else None
+        return self.cache[ip]
+
+    def _find(self, ip: str) -> Optional[dict]:
         try:
             address = ipaddress.ip_address(ip)
         except ValueError:
             return None
-        for network, row in self.networks:
-            if address.version == network.version and address in network:
-                return {"name": row.name, "critical": row.critical, "host": network.num_addresses == 1}
-        return None
+        found = [(n, row) for n, row in self.networks if address.version == n.version and address in n]
+        if not found:
+            return None
+        network, row = found[0]
+        # A host registered without a site belongs to the site of its subnet.
+        site_id = next((r.site_id for _, r in found if r.site_id), None)
+        return {"name": row.name, "critical": row.critical, "host": network.num_addresses == 1, "site_id": site_id}

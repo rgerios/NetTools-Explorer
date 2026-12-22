@@ -12,6 +12,7 @@ from app.database import SessionLocal
 from app.demo_data import is_demo_address
 from app.detection.anomaly import run_detection
 from app.flows.inventory import sync_interfaces
+from app.flows.names import resolve_hosts
 from app.flows.rollup import run_rollups
 from app.models import (
     AppLog,
@@ -34,6 +35,7 @@ DELETE_BATCH = 10_000
 
 ROLLUP_SECONDS = 60
 INTERFACE_SYNC_SECONDS = 600
+DNS_SECONDS = 60
 
 # Settings field with the number of days to keep (0 = forever) -> date columns,
 # each with the filter that picks its rows. The first one is shown on screen.
@@ -226,3 +228,11 @@ async def interface_sync_loop() -> None:
         await asyncio.sleep(INTERFACE_SYNC_SECONDS)
 
     await _repeat("sflow_interfaces", step)
+
+
+async def dns_loop() -> None:
+    async def step():
+        await asyncio.to_thread(resolve_hosts)
+        await asyncio.sleep(DNS_SECONDS)
+
+    await _repeat("reverse_dns", step)
