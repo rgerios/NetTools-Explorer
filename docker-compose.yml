@@ -1,14 +1,14 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: nettools_postgres
+    container_name: ${INSTANCE_PREFIX:-nettools}_postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: nettools
-      POSTGRES_PASSWORD: nettools_secret
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nettools_secret}
       POSTGRES_DB: nettools_explorer
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,13 +21,13 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: nettools_backend
+    container_name: ${INSTANCE_PREFIX:-nettools}_backend
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg2://nettools:nettools_secret@postgres:5432/nettools_explorer
+      DATABASE_URL: postgresql+psycopg2://nettools:${POSTGRES_PASSWORD:-nettools_secret}@postgres:5432/nettools_explorer
       ENABLE_EMBEDDED_SYSLOG: "false"
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173,https://localhost}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-nettools-explorer-local-secret-key-change-in-prod}
@@ -35,57 +35,59 @@ services:
       ADMIN_CREDENTIALS_FILE: /app/secrets/admin_password.txt
     volumes:
       - uploads_data:/app/uploads
-      - ./secrets:/app/secrets
+      - ${INSTANCE_DIR:-.}/secrets:/app/secrets
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
 
   syslog:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: nettools_syslog
+    container_name: ${INSTANCE_PREFIX:-nettools}_syslog
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     command: ["python", "-m", "app.syslog_runner"]
     environment:
-      DATABASE_URL: postgresql+psycopg2://nettools:nettools_secret@postgres:5432/nettools_explorer
+      DATABASE_URL: postgresql+psycopg2://nettools:${POSTGRES_PASSWORD:-nettools_secret}@postgres:5432/nettools_explorer
       SYSLOG_UDP_PORT: 5514
       SYSLOG_TCP_PORT: 5514
     ports:
-      - "5514:5514/udp"
-      - "5514:5514/tcp"
+      - "${SYSLOG_PORT:-5514}:5514/udp"
+      - "${SYSLOG_PORT:-5514}:5514/tcp"
 
   flows:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: nettools_flows
+    container_name: ${INSTANCE_PREFIX:-nettools}_flows
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     command: ["python", "-m", "app.flow_runner"]
     environment:
-      DATABASE_URL: postgresql+psycopg2://nettools:nettools_secret@postgres:5432/nettools_explorer
+      DATABASE_URL: postgresql+psycopg2://nettools:${POSTGRES_PASSWORD:-nettools_secret}@postgres:5432/nettools_explorer
       SFLOW_PORT: 6343
     ports:
-      - "6343:6343/udp"
+      - "${SFLOW_PORT:-6343}:6343/udp"
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: nettools_frontend
+    container_name: ${INSTANCE_PREFIX:-nettools}_frontend
     restart: unless-stopped
     depends_on:
       - backend
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-443}
     ports:
-      - "3000:80"
-      - "443:443"
+      - "${HTTP_PORT:-3000}:80"
+      - "${HTTPS_PORT:-443}:443"
     volumes:
-      - ./certs:/etc/nginx/certs:ro
+      - ${INSTANCE_DIR:-.}/certs:/etc/nginx/certs:ro
 
 volumes:
   pgdata:

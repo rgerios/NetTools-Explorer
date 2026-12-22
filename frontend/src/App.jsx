@@ -56,6 +56,7 @@ import FlowsView, { FLOW_FILTER } from './FlowsView';
 import InsightsView from './InsightsView';
 import CapacityView from './CapacityView';
 import DependenciesView from './DependenciesView';
+import { DiagramThumb, useDiagramImage } from './DiagramImage';
 import ExecutiveView from './ExecutiveView';
 import NotificationsView from './NotificationsView';
 import FirewallsView from './FirewallsView';
@@ -265,6 +266,8 @@ export default function App() {
     }
     return res;
   };
+
+  const diagramImage = useDiagramImage(diagramDetail, authFetch);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -1968,7 +1971,7 @@ export default function App() {
                     >
                       <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
                         {d.background_image_url ? (
-                          <img src={d.background_image_url} alt="" className="w-full h-full object-cover" />
+                          <DiagramThumb diagram={d} authFetch={authFetch} />
                         ) : (
                           <Map className="w-4 h-4 text-slate-400" />
                         )}
@@ -2079,7 +2082,7 @@ export default function App() {
                       onPointerLeave={handleCanvasPointerUp}
                       style={{
                         aspectRatio: '16 / 9',
-                        backgroundImage: diagramDetail.background_image_url ? `url(${diagramDetail.background_image_url})` : undefined,
+                        backgroundImage: diagramImage ? `url(${diagramImage})` : undefined,
                         backgroundSize: 'cover',
                         backgroundPosition: 'center',
                       }}

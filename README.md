@@ -117,6 +117,19 @@ Outros comandos do instalador:
 ./deploy.sh down      # parar tudo (dados em volumes são preservados)
 ```
 
+### Vários clientes: uma instância para cada um
+Cada cliente tem banco, senhas, certificado, portas e rede próprios. A sessão de uma instância não vale em outra.
+```bash
+./deploy.sh up -i clinica-x        # cria e sobe a instância do cliente
+./deploy.sh list                   # instâncias e portas
+./deploy.sh restart -i clinica-x   # atualiza uma
+./deploy.sh restart --all          # atualiza a principal e todas as outras
+```
+- As configurações ficam em `instances/<nome>/` (fora do git). Guarde uma cópia do `.env`: sem ele as senhas dos switches não podem ser lidas.
+- Os switches de cada cliente devem enviar syslog e sFlow para as portas da instância dele, mostradas em `list`. Libere essas portas no firewall do servidor.
+- Não copie o `.env` nem o banco de um cliente para criar outro.
+- O teste `backend/tests/test_isolation.py` confere todas as rotas da API e os relatórios entre duas instâncias.
+
 Se preferir rodar manualmente com o Compose:
 ```bash
 docker compose up -d --build

@@ -29,7 +29,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="Usuário ou senha inválidos",
         )
     clear_login_attempts(rate_limit_key)
-    token = create_token(user.username, user.role)
+    token = create_token(db, user.username, user.role)
     return TokenOut(access_token=token, user=UserOut.model_validate(user))
 
 

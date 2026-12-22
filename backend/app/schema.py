@@ -1,5 +1,7 @@
 """Creates and upgrades the database schema. Every container runs it at start."""
 
+import secrets
+
 from sqlalchemy import text
 
 from app.database import Base, engine
@@ -41,6 +43,7 @@ def prepare_database() -> None:
         Base.metadata.create_all(bind=conn)
         for table, column in _COLUMNS:
             conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
+        conn.execute(text("INSERT INTO instance_key (id, key) VALUES (1, :key) ON CONFLICT DO NOTHING"), {"key": secrets.token_hex(32)})
         if first_sflow_health:
             # Exporters already in use before authorization existed stay accepted.
             conn.execute(

@@ -656,6 +656,16 @@ class AlertLink(Base):
     interface: Mapped["SflowInterface"] = relationship()
 
 
+class InstanceKey(Base):
+    """Single row (id=1). Random part of the key that signs the sessions, so a
+    session of one instance is worth nothing in another, even with the same .env."""
+
+    __tablename__ = "instance_key"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64))
+
+
 class NotificationSettings(Base):
     """Single row (id=1). Also what the reports say about the client."""
 

@@ -14,6 +14,11 @@
 #   ./deploy.sh restart    Rebuild and restart the stack
 #   ./deploy.sh logs       Follow logs of all services
 #   ./deploy.sh status     Show container status
+#   ./deploy.sh list       List the instances
+#   -i NAME                Act on the instance of one client. Each one has its own
+#                          database, secrets, certificate and ports, in instances/NAME.
+#                          "up" creates it. Without -i, acts on the main instance.
+#   --all                  With restart or status: the main instance and all others
 #   -y / --yes             Skip confirmation prompts (e.g. for installing Docker)
 #
 set -euo pipefail
@@ -23,6 +28,10 @@ cd "$ROOT_DIR"
 
 ENV_FILE="$ROOT_DIR/.env"
 ENV_EXAMPLE="$ROOT_DIR/.env.example"
+
+INSTANCES_DIR="$ROOT_DIR/instances"
+INSTANCE=""
+PROJECT_ARGS=()
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -218,6 +227,7 @@ check_docker() {
     fi
   fi
 
+  [ ${#PROJECT_ARGS[@]} -gt 0 ] && COMPOSE+=("${PROJECT_ARGS[@]}")
   info "Docker ok ($(docker --version)), usando: ${COMPOSE[*]}"
 }
 
@@ -235,9 +245,92 @@ generate_secret() {
   fi
 }
 
+# Value of a variable in a .env file: env_value FILE NAME DEFAULT
+env_value() {
+  local value=""
+  [ -f "$1" ] && value="$(sed -n "s/^$2=//p" "$1" | tail -1)"
+  echo "${value:-$3}"
+}
+
+select_instance() {
+  [ -z "$INSTANCE" ] && return
+  if ! [[ "$INSTANCE" =~ ^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$ ]]; then
+    error "Nome de instância inválido: use letras minúsculas, números e hífen (até 30)."
+    exit 1
+  fi
+  local dir="$INSTANCES_DIR/$INSTANCE"
+  if [ "$ACTION" != "up" ] && [ ! -f "$dir/.env" ]; then
+    error "A instância '$INSTANCE' não existe. Para criar: ./deploy.sh up -i $INSTANCE"
+    exit 1
+  fi
+  ENV_FILE="$dir/.env"
+  CERTS_DIR="$dir/certs"
+  SECRETS_DIR="$dir/secrets"
+  # Never the name of the main instance, which comes from the folder.
+  PROJECT_ARGS=(--project-name "ntx-$INSTANCE" --env-file "$ENV_FILE")
+}
+
+# Two copies of this folder with the same name would share one database.
+check_owner() {
+  local project owner
+  project="$("${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name: //p')"
+  [ -z "$project" ] && return
+  for owner in $(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.ID}}'); do
+    owner="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$owner")"
+    if [ -n "$owner" ] && [ "$owner" != "$ROOT_DIR" ]; then
+      error "Já existe uma instalação '$project' em $owner. Continuar daqui usaria o mesmo banco de dados."
+      echo "Para outro cliente, crie uma instância: ./deploy.sh up -i nome-do-cliente"
+      echo "Se você só mudou a pasta de lugar, rode './deploy.sh down' na pasta antiga antes."
+      exit 1
+    fi
+  done
+}
+
+create_instance_env() {
+  local number=1 file used
+  while :; do
+    used=false
+    for file in "$INSTANCES_DIR"/*/.env; do
+      [ "$(env_value "$file" INSTANCE_NUMBER "")" = "$number" ] && used=true
+    done
+    [ "$used" = false ] && break
+    number=$((number + 1))
+  done
+  if [ "$number" -gt 80 ]; then
+    error "Limite de 80 instâncias neste servidor."
+    exit 1
+  fi
+  mkdir -p "$(dirname "$ENV_FILE")"
+  (
+    umask 077
+    cat >"$ENV_FILE" <<EOF
+# Instância de um cliente. Não copie este arquivo para outra instância.
+INSTANCE_NUMBER=$number
+INSTANCE_PREFIX=ntx-$INSTANCE
+INSTANCE_DIR=./instances/$INSTANCE
+HTTPS_PORT=$((4430 + number))
+HTTP_PORT=$((3000 + number))
+API_PORT=$((8000 + number))
+DB_PORT=$((5432 + number))
+SYSLOG_PORT=$((5514 + number))
+SFLOW_PORT=$((6343 + number))
+CORS_ORIGINS=https://localhost:$((4430 + number))
+POSTGRES_PASSWORD=$(generate_secret)
+JWT_SECRET_KEY=$(generate_secret)
+SWITCH_CREDENTIALS_KEY=$(generate_secret)
+EOF
+  )
+  info "Instância '$INSTANCE' criada em $(dirname "$ENV_FILE"), com senhas e portas próprias."
+}
+
 ensure_env_file() {
   if [ -f "$ENV_FILE" ]; then
     info "Arquivo .env já existe, mantendo valores atuais."
+    return
+  fi
+
+  if [ -n "$INSTANCE" ]; then
+    create_instance_env
     return
   fi
 
@@ -265,6 +358,7 @@ ensure_env_file() {
 # 3. Generate a self-signed TLS certificate if one does not exist yet
 # ---------------------------------------------------------------------------
 CERTS_DIR="$ROOT_DIR/certs"
+SECRETS_DIR="$ROOT_DIR/secrets"
 
 ensure_tls_cert() {
   if [ -f "$CERTS_DIR/fullchain.pem" ] && [ -f "$CERTS_DIR/privkey.pem" ]; then
@@ -281,7 +375,7 @@ ensure_tls_cert() {
   mkdir -p "$CERTS_DIR"
 
   local host_ip
-  host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  host_ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
   [ -z "$host_ip" ] && host_ip="127.0.0.1"
 
   openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
@@ -301,7 +395,9 @@ ensure_tls_cert() {
 wait_for_backend() {
   info "Aguardando o backend ficar saudável..."
   local attempts=0
-  until curl -sf http://localhost:8000/api/health >/dev/null 2>&1; do
+  local port
+  port="$(env_value "$ENV_FILE" API_PORT 8000)"
+  until curl -sf "http://localhost:$port/api/health" >/dev/null 2>&1; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 60 ]; then
       warn "O backend ainda não respondeu após 2 minutos. Verifique os logs com: ./deploy.sh logs"
@@ -309,12 +405,13 @@ wait_for_backend() {
     fi
     sleep 2
   done
-  info "Backend respondendo em http://localhost:8000"
+  info "Backend respondendo em http://localhost:$port"
 }
 
 do_up() {
   check_docker
   ensure_env_file
+  check_owner
   ensure_tls_cert
 
   info "Construindo as imagens (backend, syslog, frontend)..."
@@ -328,14 +425,14 @@ do_up() {
   echo
   echo -e "${BOLD}NetTools Explorer está no ar.${NC}"
   echo
-  echo "  Frontend:  https://localhost  (aviso de certificado autoassinado é esperado)"
-  echo "             http://localhost:3000  (sem TLS, redireciona para https)"
-  echo "  API:       http://localhost:8000/api/health"
-  echo "  Syslog:    UDP/TCP 5514"
-  echo "  sFlow:     UDP 6343"
+  echo "  Frontend:  https://localhost:$(env_value "$ENV_FILE" HTTPS_PORT 443)  (aviso de certificado autoassinado é esperado)"
+  echo "             http://localhost:$(env_value "$ENV_FILE" HTTP_PORT 3000)  (sem TLS, redireciona para https)"
+  echo "  API:       http://localhost:$(env_value "$ENV_FILE" API_PORT 8000)/api/health"
+  echo "  Syslog:    UDP/TCP $(env_value "$ENV_FILE" SYSLOG_PORT 5514)"
+  echo "  sFlow:     UDP $(env_value "$ENV_FILE" SFLOW_PORT 6343)"
   echo
 
-  local admin_creds_file="$ROOT_DIR/secrets/admin_password.txt"
+  local admin_creds_file="$SECRETS_DIR/admin_password.txt"
   if [ -f "$admin_creds_file" ]; then
     echo -e "  ${BOLD}Credenciais do usuário admin (geradas no primeiro boot):${NC}"
     echo "    $(cat "$admin_creds_file")"
@@ -350,9 +447,10 @@ do_up() {
   echo "  Guarde este arquivo com segurança e não o versione no git."
   echo
   echo "  Comandos úteis:"
-  echo "    ./deploy.sh logs      Ver logs em tempo real"
-  echo "    ./deploy.sh status    Ver status dos containers"
-  echo "    ./deploy.sh down      Parar tudo (dados ficam preservados)"
+  local option="${INSTANCE:+ -i $INSTANCE}"
+  echo "    ./deploy.sh logs$option      Ver logs em tempo real"
+  echo "    ./deploy.sh status$option    Ver status dos containers"
+  echo "    ./deploy.sh down$option      Parar tudo (dados ficam preservados)"
 }
 
 do_down() {
@@ -364,6 +462,7 @@ do_down() {
 
 do_restart() {
   check_docker
+  check_owner
   info "Reconstruindo e reiniciando a stack..."
   ensure_tls_cert
   "${COMPOSE[@]}" build
@@ -382,22 +481,66 @@ do_status() {
   "${COMPOSE[@]}" ps
 }
 
+do_list() {
+  local file name
+  echo "principal  https na porta $(env_value "$ENV_FILE" HTTPS_PORT 443), syslog $(env_value "$ENV_FILE" SYSLOG_PORT 5514), sFlow $(env_value "$ENV_FILE" SFLOW_PORT 6343)"
+  for file in "$INSTANCES_DIR"/*/.env; do
+    [ -f "$file" ] || continue
+    name="$(basename "$(dirname "$file")")"
+    echo "$name  https na porta $(env_value "$file" HTTPS_PORT "?"), syslog $(env_value "$file" SYSLOG_PORT "?"), sFlow $(env_value "$file" SFLOW_PORT "?")"
+  done
+}
+
+# One after the other; a failure in one does not stop the rest.
+do_all() {
+  local file failed=""
+  if [ -f "$ENV_FILE" ]; then
+    info "Instância principal"
+    "$ROOT_DIR/deploy.sh" "$ACTION" || failed="principal"
+  fi
+  for file in "$INSTANCES_DIR"/*/.env; do
+    [ -f "$file" ] || continue
+    INSTANCE="$(basename "$(dirname "$file")")"
+    info "Instância $INSTANCE"
+    "$ROOT_DIR/deploy.sh" "$ACTION" -i "$INSTANCE" || failed="$failed $INSTANCE"
+  done
+  if [ -n "$failed" ]; then
+    error "Falhou em: $failed"
+    exit 1
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 ACTION="up"
+ALL=false
 
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     -y|--yes) ASSUME_YES=true ;;
-    up|down|restart|logs|status) ACTION="$arg" ;;
+    -i|--instance) shift; INSTANCE="${1:?Informe o nome da instância}" ;;
+    --all) ALL=true ;;
+    up|down|restart|logs|status|list) ACTION="$1" ;;
     *)
-      error "Argumento desconhecido: $arg"
-      echo "Uso: ./deploy.sh [up|down|restart|logs|status] [-y|--yes]"
+      error "Argumento desconhecido: $1"
+      echo "Uso: ./deploy.sh [up|down|restart|logs|status|list] [-i instância | --all] [-y|--yes]"
       exit 1
       ;;
   esac
+  shift
 done
+
+if [ "$ALL" = true ]; then
+  if [ -n "$INSTANCE" ] || { [ "$ACTION" != "restart" ] && [ "$ACTION" != "status" ]; }; then
+    error "--all vale só para restart e status, sem -i."
+    exit 1
+  fi
+  do_all
+  exit 0
+fi
+
+select_instance
 
 case "$ACTION" in
   up)      do_up ;;
@@ -405,4 +548,5 @@ case "$ACTION" in
   restart) do_restart ;;
   logs)    do_logs ;;
   status)  do_status ;;
+  list)    do_list ;;
 esac

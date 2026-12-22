@@ -2,6 +2,7 @@ import os
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_admin
@@ -89,6 +90,16 @@ def delete_diagram(diagram_id: int, db: Session = Depends(get_db), _: User = Dep
         _delete_upload_file(diagram.background_image_url)
     db.delete(diagram)
     db.commit()
+
+
+@router.get("/{diagram_id}/background")
+def read_background(diagram_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    url = _get_diagram_or_404(diagram_id, db).background_image_url
+    path = os.path.join(UPLOAD_DIR, os.path.basename(url or ""))
+    if not url or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Diagrama sem imagem")
+    # Uploaded SVG never runs as a page.
+    return FileResponse(path, headers={"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/{diagram_id}/background", response_model=ManualTopologyOut)
