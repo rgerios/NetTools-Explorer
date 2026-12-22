@@ -395,7 +395,7 @@ export default function App() {
       return;
     }
     if (finding.tab === 'insights') setInsightsSwitchId(String(finding.switch_id));
-    if (finding.tab === 'flows') setFlowsIp(finding.ip || '');
+    if (finding.tab === 'flows') setFlowFilter({ ...FLOW_FILTER, ip: finding.ip || '' });
     if (finding.tab === 'syslogs') {
       setSyslogSeverity('4');
       fetchSyslogs('4');
