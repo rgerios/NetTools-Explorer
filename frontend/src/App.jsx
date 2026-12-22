@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Clock,
   Crown,
-  FileDiff,
   GitBranch,
   HardDrive,
   History,
@@ -22,7 +21,6 @@ import {
   Map,
   MapPin,
   Monitor,
-  Moon,
   Network,
   Phone,
   Plus,
@@ -32,7 +30,6 @@ import {
   Search,
   Server,
   Shield,
-  Sun,
   Terminal,
   Trash2,
   Pencil,
@@ -49,7 +46,9 @@ import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
 import FlowsView from './FlowsView';
 import InsightsView from './InsightsView';
+import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
 import TopologyGraph from './TopologyGraph';
+import { AmbientBackground, useEffectsPreference } from './effects';
 import { BTN, CARD, PageHeader, StatPill, logLevelClass, severityClass } from './ui';
 
 const API = '/api';
@@ -64,31 +63,6 @@ const MANUAL_NODE_ICONS = {
   generic: Box,
 };
 
-function ThemeToggle({ theme, onToggle }) {
-  const isDark = theme === 'dark';
-  return (
-    <button
-      onClick={onToggle}
-      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition text-left"
-      title={isDark ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
-    >
-      {isDark ? <Moon className="w-4 h-4 text-slate-300 shrink-0" /> : <Sun className="w-4 h-4 text-amber-500 shrink-0" />}
-      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1">
-        {isDark ? 'Tema Escuro' : 'Tema Claro'}
-      </span>
-      <span
-        className={`relative w-8 h-4.5 rounded-full transition-colors ${isDark ? 'bg-emerald-600' : 'bg-slate-300'}`}
-      >
-        <span
-          className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${
-            isDark ? 'translate-x-4' : 'translate-x-0.5'
-          }`}
-        />
-      </span>
-    </button>
-  );
-}
-
 function StatusDot({ online }) {
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -99,21 +73,22 @@ function StatusDot({ online }) {
 
 function ToastStack({ toasts, onDismiss }) {
   const tone = {
-    success: { icon: CheckCircle2, cls: 'bg-emerald-600 text-white' },
-    error: { icon: XCircle, cls: 'bg-rose-600 text-white' },
-    warning: { icon: AlertTriangle, cls: 'bg-amber-500 text-white' },
-    info: { icon: Bell, cls: 'bg-slate-800 text-white' },
+    success: { icon: CheckCircle2, color: 'var(--viz-good)' },
+    error: { icon: XCircle, color: 'var(--viz-critical)' },
+    warning: { icon: AlertTriangle, color: 'var(--viz-warning)' },
+    info: { icon: Bell, color: 'var(--viz-1)' },
   };
   return (
     <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 w-80 max-w-[90vw]">
       {toasts.map((t) => {
-        const { icon: Icon, cls } = tone[t.type] || tone.info;
+        const { icon: Icon, color } = tone[t.type] || tone.info;
         return (
           <div
             key={t.id}
-            className={`${cls} rounded-xl shadow-lg px-4 py-3 flex items-start gap-2.5 text-xs font-medium animate-view`}
+            className="nt-card rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-4 py-3 flex items-start gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-100 animate-view"
+            style={{ '--glow': color, borderLeft: `3px solid ${color}` }}
           >
-            <Icon className="w-4 h-4 shrink-0 mt-0.5" />
+            <Icon className="w-4 h-4 shrink-0 mt-0.5" style={{ color }} />
             <span className="flex-1 leading-snug">{t.message}</span>
             <button onClick={() => onDismiss(t.id)} className="opacity-70 hover:opacity-100 shrink-0">
               <X className="w-3.5 h-3.5" />
@@ -153,6 +128,19 @@ export default function App() {
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewHours, setOverviewHours] = useState(24);
   const [tvMode, setTvMode] = useState(false);
+  const [effectsOn, toggleEffects] = useEffectsPreference();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [sites, setSites] = useState([]);
   const [selectedSiteId, setSelectedSiteId] = useState('all');
   const [switches, setSwitches] = useState([]);
@@ -1013,15 +1001,12 @@ export default function App() {
 
   if (!token) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-teal-50 to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-4 relative overflow-hidden">
-        <div className="absolute -top-24 -left-24 w-72 h-72 bg-emerald-200/40 dark:bg-emerald-500/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-24 -right-16 w-80 h-80 bg-teal-200/40 dark:bg-teal-500/10 rounded-full blur-3xl" />
-        <div className="absolute top-4 right-4 z-10 w-44">
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        </div>
-        <div className="w-full max-w-md bg-white/90 dark:bg-slate-800/90 backdrop-blur border border-emerald-100 dark:border-emerald-500/20 rounded-3xl shadow-xl shadow-emerald-900/5 p-8 animate-view relative">
+      <div className="min-h-screen flex items-center justify-center p-4 relative">
+        <LoginBackdrop />
+        <ThemeButton theme={theme} onToggle={toggleTheme} className="!absolute top-4 right-4 bg-white dark:bg-slate-800" />
+        <div className="w-full max-w-md bg-white/92 dark:bg-slate-800/88 backdrop-blur-xl border border-white/50 dark:border-emerald-300/20 rounded-3xl shadow-2xl shadow-black/40 p-8 animate-view relative">
           <div className="flex flex-col items-center text-center mb-6">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-3 shadow-lg shadow-emerald-600/30">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-3 shadow-lg shadow-emerald-500/50">
               <Network className="w-7 h-7" />
             </div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-50">NetTools Explorer</h1>
@@ -1065,7 +1050,7 @@ export default function App() {
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition transform active:scale-[0.99]"
+              className={`${BTN.primary} w-full !py-3 !text-sm`}
             >
               Entrar
             </button>
@@ -1104,6 +1089,11 @@ export default function App() {
       ],
     },
   ];
+  const currentGroup = navGroups.find((g) => g.items.some((i) => i.id === tab));
+  const paletteItems = [
+    ...navGroups.flatMap((g) => g.items.map((i) => ({ id: `tab-${i.id}`, label: i.label, hint: g.title, icon: i.icon, run: () => setTab(i.id) }))),
+    ...switches.map((s) => ({ id: `switch-${s.id}`, label: s.name, hint: [s.ip_address, s.site_name].filter(Boolean).join(', '), icon: Server, run: () => openSwitch(s.id) })),
+  ];
   const criticalCount = overview?.findings.filter((f) => f.severity === 'critical').length || 0;
 
   const onlineCount = statusSummary.filter((s) => s.status === 'online').length;
@@ -1111,9 +1101,10 @@ export default function App() {
   const upPorts = statusSummary.reduce((acc, s) => acc + s.up_ports, 0);
 
   return (
-    <div className="min-h-screen flex nt-canvas bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
+      <AmbientBackground enabled={effectsOn} />
       {/* Sidebar */}
-      <aside className={`${tvMode ? 'hidden' : 'flex'} w-60 h-screen sticky top-0 overflow-y-auto bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 flex-col justify-between p-3 shrink-0`}>
+      <aside className={`${tvMode ? 'hidden' : 'flex'} w-60 h-screen sticky top-0 z-20 overflow-y-auto bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 flex-col justify-between p-3 shrink-0`}>
         <div>
           <div className="flex items-center gap-3 px-2 py-2 mb-5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
@@ -1128,19 +1119,19 @@ export default function App() {
           <nav className="space-y-5">
             {navGroups.map((group) => (
               <div key={group.title}>
-                <div className="px-3 mb-1 text-[11px] font-medium text-slate-400">{group.title}</div>
+                <div className="px-3.5 mb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">{group.title}</div>
                 {group.items.map(({ id, label, icon: Icon }) => (
                   <button
                     key={id}
                     onClick={() => setTab(id)}
                     aria-current={tab === id ? 'page' : undefined}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition ${
+                    className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-full text-[13px] font-medium transition ${
                       tab === id
-                        ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? 'nav-active'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white hover:translate-x-0.5'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 ${tab === id ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
+                    <Icon className={`w-4 h-4 ${tab === id ? '' : 'text-slate-400'}`} />
                     {label}
                     {id === 'briefing' && criticalCount > 0 && (
                       <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-semibold flex items-center justify-center" title="Problemas críticos">
@@ -1155,58 +1146,6 @@ export default function App() {
         </div>
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-700/60 space-y-3">
-          <div className="relative">
-            <button
-              onClick={openChangesPanel}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition text-left"
-            >
-              <span className="relative shrink-0">
-                <Bell className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-                {unreadChangesCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
-                    {unreadChangesCount > 9 ? '9+' : unreadChangesCount}
-                  </span>
-                )}
-              </span>
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1">Mudanças de Config</span>
-            </button>
-
-            {showChangesPanel && (
-              <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-50 animate-view">
-                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Histórico de Alterações</span>
-                  <button onClick={() => setShowChangesPanel(false)} className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {recentChanges.length === 0 ? (
-                  <div className="p-4 text-xs text-slate-500 dark:text-slate-400 text-center">Nenhuma mudança de configuração registrada ainda.</div>
-                ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                    {recentChanges.map((c) => (
-                      <button
-                        key={c.snapshot_id}
-                        onClick={() => handleGotoChange(c)}
-                        className="w-full text-left px-4 py-3 hover:bg-emerald-50/60 transition flex items-start gap-2.5"
-                      >
-                        <FileDiff className="w-3.5 h-3.5 text-amber-500 mt-0.5 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">{c.switch_name}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {c.snapshot_date} • <span className="text-emerald-600 font-mono">+{c.lines_added}</span>{' '}
-                            <span className="text-rose-500 font-mono">-{c.lines_removed}</span> linhas
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-
           <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 flex items-center gap-2.5">
             <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
             <div className="min-w-0">
@@ -1226,11 +1165,31 @@ export default function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 p-5 lg:p-7">
+      <div className="relative flex-1 min-w-0">
+        {!tvMode && (
+          <TopBar
+            group={currentGroup.title}
+            page={currentGroup.items.find((i) => i.id === tab).label}
+            criticalCount={criticalCount}
+            onAlerts={() => setTab('briefing')}
+            onSearch={() => setPaletteOpen(true)}
+            changes={recentChanges}
+            unread={unreadChangesCount}
+            changesOpen={showChangesPanel}
+            onToggleChanges={openChangesPanel}
+            onSelectChange={handleGotoChange}
+            effectsOn={effectsOn}
+            onToggleEffects={toggleEffects}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+        )}
+      <main className="p-5 lg:p-7">
         <div className="max-w-[1680px] mx-auto">
         {tab === 'status' && (
           <div key="status" className="space-y-6 animate-view">
             <PageHeader
+              icon={Activity}
               title="Status & Polling"
               subtitle={`Monitoramento periódico dos switches • Última atualização: ${lastPoll || '-'}`}
             >
@@ -1250,9 +1209,9 @@ export default function App() {
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <StatPill label="Total de Switches" value={statusSummary.length} />
-              <StatPill label="Online" value={onlineCount} accent="text-emerald-600" />
-              <StatPill label="Portas Ativas" value={`${upPorts} / ${totalPorts}`} />
-              <StatPill label="Localidades" value={sites.length} />
+              <StatPill label="Online" value={onlineCount} accent="text-emerald-600 dark:text-emerald-400" glow="var(--viz-good)" />
+              <StatPill glow="var(--viz-1)" label="Portas Ativas" value={`${upPorts} / ${totalPorts}`} />
+              <StatPill glow="var(--viz-4)" label="Localidades" value={sites.length} />
             </div>
 
             <div className={`${CARD} overflow-hidden`}>
@@ -1327,6 +1286,7 @@ export default function App() {
 
         {tab === 'switches' && (
           <div key="switches" className="space-y-5 animate-view">
+            <PageHeader icon={Server} title="Switches" subtitle="Portas, VLANs, MACs, spanning-tree e versões de configuração de cada equipamento" />
             {/* Spanning-Tree cross-switch overview */}
             {stpOverview && stpOverview.vlans.length > 0 && (
               <div className={`${CARD} p-4 space-y-2.5`}>
@@ -1373,7 +1333,7 @@ export default function App() {
                 <button
                   onClick={() => setSelectedSiteId('all')}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                    selectedSiteId === 'all' ? 'bg-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    selectedSiteId === 'all' ? 'pill-active text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   Todas Localidades
@@ -1383,7 +1343,7 @@ export default function App() {
                     key={site.id}
                     onClick={() => setSelectedSiteId(site.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-                      selectedSiteId === site.id ? 'bg-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      selectedSiteId === site.id ? 'pill-active text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
                     <Building2 className="w-3.5 h-3.5" />
@@ -1409,9 +1369,9 @@ export default function App() {
                   <div
                     key={sw.id}
                     onClick={() => fetchSwitchDetail(sw.id)}
-                    className={`p-4 rounded-2xl border cursor-pointer transition-all duration-150 ${
+                    className={`nt-card p-4 rounded-2xl border cursor-pointer transition-all duration-150 ${
                       selectedSwitch?.id === sw.id
-                        ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 shadow-sm ring-1 ring-emerald-200 dark:ring-emerald-500/20'
+                        ? 'bg-emerald-50 dark:bg-[#12302f] border-emerald-400 dark:border-emerald-500/60 ring-1 ring-emerald-300 dark:ring-emerald-500/30'
                         : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/30 hover:shadow-sm'
                     }`}
                   >
@@ -1503,7 +1463,7 @@ export default function App() {
                             key={t}
                             onClick={() => setSwitchDetailTab(t)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-                              switchDetailTab === t ? 'bg-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                              switchDetailTab === t ? 'pill-active text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                             }`}
                           >
                             {t === 'config' && <History className="w-3 h-3" />}
@@ -1777,7 +1737,7 @@ export default function App() {
                                   onClick={() => handleSelectConfigSnapshot(snap.id)}
                                   className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition ${
                                     selectedConfigSnapshotId === snap.id
-                                      ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 ring-1 ring-emerald-200 dark:ring-emerald-500/20'
+                                      ? 'bg-emerald-50 dark:bg-[#12302f] border-emerald-400 dark:border-emerald-500/60 ring-1 ring-emerald-300 dark:ring-emerald-500/30'
                                       : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/30'
                                   }`}
                                 >
@@ -1878,6 +1838,7 @@ export default function App() {
         {tab === 'topology' && (
           <div key="topology" className="space-y-6 animate-view">
             <PageHeader
+              icon={GitBranch}
               title="Topologia Automática & Uplinks"
               subtitle="Mapeamento automático de vizinhos CDP/LLDP: uplinks entre switches e telefones/estações conectados"
             />
@@ -1948,6 +1909,7 @@ export default function App() {
         {tab === 'manual-topology' && (
           <div key="manual-topology" className="space-y-5 animate-view">
             <PageHeader
+              icon={Map}
               title="Topologia Manual"
               subtitle="Documente a rede do seu jeito: suba a planta do local e posicione switches e dispositivos manualmente"
             />
@@ -1973,9 +1935,9 @@ export default function App() {
                     <div
                       key={d.id}
                       onClick={() => handleSelectDiagram(d.id)}
-                      className={`p-3.5 rounded-2xl border cursor-pointer transition-all duration-150 flex items-center gap-3 ${
+                      className={`nt-card p-3.5 rounded-2xl border cursor-pointer transition-all duration-150 flex items-center gap-3 ${
                         selectedDiagramId === d.id
-                          ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 ring-1 ring-emerald-200 dark:ring-emerald-500/20'
+                          ? 'bg-emerald-50 dark:bg-[#12302f] border-emerald-400 dark:border-emerald-500/60 ring-1 ring-emerald-300 dark:ring-emerald-500/30'
                           : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/30'
                       }`}
                     >
@@ -2196,7 +2158,7 @@ export default function App() {
 
         {tab === 'macs' && (
           <div key="macs" className="space-y-4 animate-view">
-            <PageHeader title="Busca Global de MAC" />
+            <PageHeader icon={Search} title="Busca global de MAC" subtitle="Descubra em qual switch e porta um equipamento está ligado" />
             <form onSubmit={handleMacSearch} className="flex gap-2">
               <input
                 value={macQuery}
@@ -2244,6 +2206,7 @@ export default function App() {
 
         {tab === 'syslogs' && (
           <div key="syslogs" className="space-y-4 animate-view">
+            <PageHeader icon={Terminal} title="Syslogs" subtitle="Mensagens recebidas dos switches" />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <input
@@ -2281,7 +2244,7 @@ export default function App() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <StatPill label="Total de Eventos" value={syslogStats.total} />
                 {Object.entries(syslogStats.by_severity).slice(0, 3).map(([sev, cnt]) => (
-                  <StatPill key={sev} label={sev} value={cnt} />
+                  <StatPill key={sev} label={sev} value={cnt} glow={['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(sev) ? 'var(--viz-critical)' : sev === 'WARN' ? 'var(--viz-warning)' : 'var(--viz-1)'} />
                 ))}
               </div>
             )}
@@ -2335,6 +2298,7 @@ export default function App() {
 
         {tab === 'app-logs' && (
           <div key="app-logs" className="space-y-4 animate-view">
+            <PageHeader icon={ScrollText} title="Logs da aplicação" subtitle="Coletas, capturas e tarefas executadas pelo NetTools" />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 {['', 'error', 'warning', 'info'].map((lvl) => (
@@ -2344,9 +2308,9 @@ export default function App() {
                       setAppLogsLevel(lvl);
                       fetchAppLogs(lvl);
                     }}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
                       appLogsLevel === lvl
-                        ? 'bg-emerald-600 text-white'
+                        ? 'pill-active text-white'
                         : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
@@ -2403,6 +2367,7 @@ export default function App() {
         {tab === 'users' && isAdmin && (
           <div key="users" className="space-y-5 animate-view">
             <PageHeader
+              icon={UserCog}
               title="Usuários"
               subtitle="Crie acessos administrativos ou somente-leitura: usuários somente-leitura podem ver switches, topologia e syslogs, mas não editar, adicionar ou remover nada"
             />
@@ -2495,11 +2460,14 @@ export default function App() {
         )}
         </div>
       </main>
+      </div>
+
+      {paletteOpen && <CommandPalette items={paletteItems} onClose={() => setPaletteOpen(false)} />}
 
       {/* Modal: Add Site */}
       {showAddSite && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleAddSite} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-sm space-y-3 shadow-xl animate-view">
+          <form onSubmit={handleAddSite} className="nt-card bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-sm space-y-3 shadow-xl animate-view">
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">Nova Localidade / Finalidade</h3>
             <input required placeholder="Nome (ex: Hospital, Clínica X)" value={siteForm.name} onChange={(e) => setSiteForm({ ...siteForm, name: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
             <input placeholder="Descrição (opcional)" value={siteForm.description} onChange={(e) => setSiteForm({ ...siteForm, description: e.target.value })} className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm" />
@@ -2518,7 +2486,7 @@ export default function App() {
       {/* Modal: Add Switch */}
       {showAddSwitch && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleAddSwitch} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-md space-y-3 shadow-xl animate-view max-h-[90vh] overflow-y-auto">
+          <form onSubmit={handleAddSwitch} className="nt-card bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-md space-y-3 shadow-xl animate-view max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">
               {switchModalMode === 'edit' ? 'Editar Switch' : switchModalMode === 'clone' ? 'Clonar Switch' : 'Adicionar Switch'}
             </h3>
@@ -2603,7 +2571,7 @@ export default function App() {
       {selectedPort && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50" onClick={closePortDetail}>
           <div
-            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4 shadow-xl animate-view"
+            className="nt-card bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4 shadow-xl animate-view"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

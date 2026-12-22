@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { AlertOctagon, AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronRight, Info, Maximize2, Minimize2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronRight, Info, LayoutDashboard, Maximize2, Minimize2, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
+  ChartHint,
+  Donut,
   EventHeatmap,
   Legend,
   ScoreGauge,
-  SegmentedBar,
+  KpiCard,
+  RankBars,
   Sparkline,
   StackedBars,
   UptimeStrip,
@@ -41,6 +44,8 @@ const PORT_SEGMENTS = [
   { key: 'free', label: 'Livres', color: 'var(--viz-empty)' },
 ];
 
+const statusColor = (status) => ({ online: 'var(--viz-good)', offline: 'var(--viz-critical)' })[status] || 'var(--viz-neutral)';
+
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function greeting() {
@@ -61,20 +66,6 @@ function Delta({ now, before, unit = '', higherIsBetter, digits = 1 }) {
       {formatNumber(Math.abs(diff), digits)}
       {unit}
     </span>
-  );
-}
-
-function Kpi({ label, value, unit, delta, values, color }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
-      <div className="mt-1 text-[28px] leading-none font-bold tracking-tight text-slate-900 dark:text-white">
-        {value}
-        {unit && <span className="text-sm font-medium text-slate-400 ml-1">{unit}</span>}
-      </div>
-      <div className="mt-2 h-4">{delta}</div>
-      <div className="mt-2 h-[30px]">{values && <Sparkline values={values} color={color} width={130} />}</div>
-    </div>
   );
 }
 
@@ -99,57 +90,62 @@ function Hero({ data }) {
   const [title, detail] = headline(data);
   const { current, previous, totals, score_parts: parts } = data;
   return (
-    <section className={`${CARD} nt-hero p-6 grid grid-cols-1 xl:grid-cols-[auto_1fr] gap-x-10 gap-y-6 items-center`}>
-      <div className="flex items-center gap-6">
-        <ScoreGauge score={data.score} />
-        <div className="max-w-[270px]">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Saúde da rede</div>
-          <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white mt-1 leading-snug text-balance">{title}</h3>
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+      <section className={`${CARD} xl:col-span-5 2xl:col-span-4 p-5 flex items-center gap-6`} style={{ '--glow': data.score == null ? undefined : scoreColor(data.score) }}>
+        <ScoreGauge score={data.score} size={158} />
+        <div className="min-w-0">
+          <div className="eyebrow">Saúde da rede</div>
+          <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white mt-1.5 leading-snug text-balance">{title}</h3>
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300 mt-2">{detail}</p>
           {data.score != null && (
-            <p className="text-[11px] text-slate-400 mt-2" title="70% da média dos switches + 30% do pior switch, menos os pontos dos problemas gerais">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2" title="70% da média dos switches + 30% do pior switch, menos os pontos dos problemas gerais">
               Média {parts.average}, pior switch {parts.worst}
               {parts.shared_penalty > 0 && `, −${parts.shared_penalty} por problemas gerais`}
             </p>
           )}
         </div>
-      </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6 xl:border-l xl:pl-10 border-slate-200 dark:border-slate-700">
-        <Kpi
-          label="Disponibilidade"
+      </section>
+      <div className="xl:col-span-7 2xl:col-span-8 grid grid-cols-2 md:grid-cols-4 gap-4">
+        <KpiCard
+          label="Disponível"
           value={formatNumber(current.availability_pct, 2)}
           unit="%"
-          delta={<Delta now={current.availability_pct} before={previous.availability_pct} unit=" p.p." higherIsBetter digits={2} />}
+          sub={<Delta now={current.availability_pct} before={previous.availability_pct} unit=" p.p." higherIsBetter digits={2} />}
           values={averageSeries(data.switches, 'uptime')}
           color="var(--viz-good)"
         />
-        <Kpi
-          label="Latência média"
+        <KpiCard
+          label="Latência"
           value={formatNumber(current.latency_ms)}
           unit="ms"
-          delta={<Delta now={current.latency_ms} before={previous.latency_ms} unit=" ms" />}
+          sub={<Delta now={current.latency_ms} before={previous.latency_ms} unit=" ms" />}
           values={averageSeries(data.switches, 'latency_series')}
           color="var(--viz-1)"
         />
-        <Kpi
-          label="Erros no syslog"
+        <KpiCard
+          label="Erros syslog"
           value={formatNumber(current.critical_events, 0)}
-          delta={<Delta now={current.critical_events} before={previous.critical_events} digits={0} />}
+          sub={<Delta now={current.critical_events} before={previous.critical_events} digits={0} />}
           values={data.timeline.map((t) => t.critical)}
           color="var(--viz-critical)"
         />
-        <div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">Switches online</div>
-          <div className="mt-1 text-[28px] leading-none font-bold tracking-tight text-slate-900 dark:text-white">
+        <section className={`${CARD} nt-lift p-4 flex flex-col`} style={{ '--glow': 'var(--viz-3)' }}>
+          <div className="eyebrow">Online</div>
+          <div className="mt-1.5 text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
             {totals.online}
-            <span className="text-sm font-medium text-slate-400 ml-1">de {totals.switches}</span>
+            <span className="text-sm font-semibold text-slate-400 ml-1">de {totals.switches}</span>
           </div>
-          <div className="mt-2 h-4 text-[11px] text-slate-400">
+          <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
             {totals.ports_up}/{totals.ports_total} portas em uso
           </div>
-        </div>
+          <div className="mt-auto pt-4 flex flex-wrap gap-2">
+            {data.switches.map((s) => (
+              <span key={s.id} className="glow-dot !w-2.5 !h-2.5" style={{ '--c': statusColor(s.status) }} title={`${s.name}: ${s.status}`} />
+            ))}
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -173,7 +169,7 @@ function Findings({ findings, onOpen }) {
         />
       }
     >
-      <ul className="divide-y divide-slate-100 dark:divide-slate-700/60 -mx-2 max-h-[432px] overflow-y-auto">
+      <ul className="divide-y divide-slate-100 dark:divide-slate-700/60 -mx-2 max-h-[600px] overflow-y-auto">
         {shown.map((f) => {
           const { icon: Icon, color, label } = SEVERITY[f.severity];
           return (
@@ -223,15 +219,15 @@ function SwitchHealth({ data, onOpenSwitch }) {
               <tr key={s.id} onClick={() => onOpenSwitch(s.id)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/30 transition">
                 <td className="py-3 pr-4">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: s.status === 'online' ? 'var(--viz-good)' : s.status === 'offline' ? 'var(--viz-critical)' : 'var(--viz-neutral)' }} title={s.status} />
+                    <span className="glow-dot" style={{ '--c': statusColor(s.status) }} title={s.status} />
                     <span className="font-semibold text-slate-900 dark:text-slate-50 whitespace-nowrap">{s.name}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 pl-4">{s.site_name}</div>
                 </td>
                 <td className="py-3 pr-4">
                   <div className="font-bold text-slate-900 dark:text-slate-50">{s.score}</div>
-                  <div className="h-1 mt-1 rounded-full overflow-hidden" style={{ background: 'var(--viz-empty)' }}>
-                    <div className="h-full rounded-full" style={{ width: `${s.score}%`, background: scoreColor(s.score) }} />
+                  <div className="rank-track !h-1.5 mt-1">
+                    <div className="rank-fill" style={{ width: `${s.score}%`, '--c': scoreColor(s.score) }} />
                   </div>
                 </td>
                 <td className="py-3">
@@ -258,34 +254,12 @@ function SwitchHealth({ data, onOpenSwitch }) {
   );
 }
 
-function BarList({ items, color, onSelect }) {
-  const max = Math.max(1, ...items.map((i) => i.value));
-  return (
-    <ul className="space-y-3">
-      {items.map((i) => (
-        <li key={i.key} className="text-xs">
-          <button disabled={!onSelect} onClick={() => onSelect?.(i.key)} className="w-full text-left enabled:hover:opacity-75 transition">
-            <span className="flex justify-between gap-3">
-              <span className="font-medium text-slate-700 dark:text-slate-200 truncate">{i.label}</span>
-              <span className="tabular-nums font-semibold text-slate-900 dark:text-slate-50">{i.value}</span>
-            </span>
-            <span className="block h-1.5 mt-1.5 rounded-r-full overflow-hidden" style={{ background: 'var(--viz-empty)' }}>
-              <span className="block h-full rounded-r-full" style={{ width: `${(100 * i.value) / max}%`, background: color }} />
-            </span>
-            {i.note && <span className="block mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">{i.note}</span>}
-          </button>
-        </li>
-      ))}
-      {items.length === 0 && <li className="text-xs text-slate-400 py-6 text-center">Sem dados no período.</li>}
-    </ul>
-  );
-}
-
 export default function Dashboard({ data, username, hours, onHours, loading, onRefresh, tvMode, onToggleTv, onOpenFinding, onOpenSwitch }) {
   const impact = data ? [...data.switches].filter((s) => s.ports_affected > 0).sort((a, b) => b.ports_affected - a.ports_affected).slice(0, 5) : [];
   return (
     <div className="space-y-5 animate-view">
       <PageHeader
+        icon={LayoutDashboard}
         title={`${greeting()}, ${username}`}
         subtitle={data ? `Atualizado às ${new Date(`${data.generated_at}Z`).toLocaleTimeString('pt-BR')}, renova a cada minuto` : 'Carregando análise…'}
       >
@@ -309,7 +283,8 @@ export default function Dashboard({ data, username, hours, onHours, loading, onR
             <Findings findings={data.findings} onOpen={onOpenFinding} />
             <div className="xl:col-span-5 grid gap-5 content-start min-w-0">
               <Panel title="Eventos de syslog" hint={`${formatNumber(data.current.events, 0)} mensagens no período`}>
-                <StackedBars data={data.timeline} series={EVENT_SERIES} bucketSeconds={data.bucket_seconds} height={190} />
+                <StackedBars data={data.timeline} series={EVENT_SERIES} bucketSeconds={data.bucket_seconds} height={210} />
+                <ChartHint />
                 <div className="mt-3">
                   <Legend items={EVENT_SERIES} />
                 </div>
@@ -320,10 +295,12 @@ export default function Dashboard({ data, username, hours, onHours, loading, onR
                 )}
               </Panel>
               <Panel title="Uso das portas" hint={`${data.totals.ports_up} em uso de ${data.totals.ports_total} documentadas`}>
-                <SegmentedBar segments={PORT_SEGMENTS.map((s) => ({ ...s, value: data.port_usage[s.key] }))} />
-                <div className="mt-4">
-                  <Legend items={PORT_SEGMENTS.map((s) => ({ ...s, value: data.port_usage[s.key] }))} />
-                </div>
+                <Donut
+                  size={150}
+                  parts={PORT_SEGMENTS.map((s) => ({ ...s, value: data.port_usage[s.key] }))}
+                  caption="Em uso"
+                  center={`${formatNumber((100 * data.totals.ports_up) / Math.max(1, data.totals.ports_total), 0)}%`}
+                />
               </Panel>
             </div>
           </div>
@@ -336,7 +313,7 @@ export default function Dashboard({ data, username, hours, onHours, loading, onR
                 <EventHeatmap rows={data.switches} buckets={data.buckets} bucketSeconds={data.bucket_seconds} onSelect={onOpenSwitch} />
               </Panel>
               <Panel title="Impacto se o switch cair" hint="Portas ativas que perdem conexão" className="xl:col-span-4">
-                <BarList
+                <RankBars
                   color="var(--viz-1)"
                   onSelect={onOpenSwitch}
                   items={impact.map((s) => ({
@@ -356,7 +333,7 @@ export default function Dashboard({ data, username, hours, onHours, loading, onR
                 {data.sites.map((s) => (
                   <li key={s.name} className="py-3 flex items-center gap-4">
                     <span className="text-xl font-bold tabular-nums w-10 text-slate-900 dark:text-white">{s.score}</span>
-                    <span className="w-1 h-9 rounded-full" style={{ background: scoreColor(s.score) }} />
+                    <span className="w-1 h-9 rounded-full" style={{ background: scoreColor(s.score), boxShadow: `0 0 10px ${scoreColor(s.score)}` }} />
                     <span className="min-w-0">
                       <span className="block text-[13px] font-semibold text-slate-900 dark:text-slate-50">{s.name}</span>
                       <span className="block text-[11px] text-slate-500 dark:text-slate-400">
@@ -369,7 +346,7 @@ export default function Dashboard({ data, username, hours, onHours, loading, onR
               </ul>
             </Panel>
             <Panel title="Tipos de evento mais comuns" className="xl:col-span-3">
-              <BarList color="var(--viz-1)" items={data.top_mnemonics.slice(0, 6).map((m) => ({ key: m.mnemonic, label: m.mnemonic, value: m.count }))} />
+              <RankBars color="var(--viz-1)" items={data.top_mnemonics.slice(0, 6).map((m) => ({ key: m.mnemonic, label: m.mnemonic, value: m.count }))} />
             </Panel>
             <Panel title="Últimos avisos e erros" className="xl:col-span-5">
               <ul className="space-y-2.5 max-h-64 overflow-y-auto">

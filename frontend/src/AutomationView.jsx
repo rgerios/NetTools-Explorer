@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { CalendarClock, RefreshCw } from 'lucide-react';
 import { formatNumber } from './charts';
 import { BTN, CARD, PageHeader, Panel } from './ui';
 
@@ -86,7 +86,7 @@ export default function AutomationView({ authFetch, isAdmin }) {
 
   return (
     <div className="space-y-5 animate-view">
-      <PageHeader title="Automação" subtitle="Coleta agendada dos switches e limpeza de dados antigos">
+      <PageHeader icon={CalendarClock} title="Automação" subtitle="Coleta agendada dos switches e limpeza de dados antigos">
         {message && <span role="status" className="text-xs text-slate-500 dark:text-slate-400">{message}</span>}
         {isAdmin && (
           <button onClick={save} disabled={!dirty || saving} className={BTN.primary}>

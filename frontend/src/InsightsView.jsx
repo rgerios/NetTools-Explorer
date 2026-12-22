@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
-import { Legend, TimeSeries, formatNumber } from './charts';
+import { Download, TrendingUp } from 'lucide-react';
+import { ChartHint, KpiCard, Legend, TimeSeries, formatNumber } from './charts';
 import { BTN, CARD, PageHeader, Panel, Segmented } from './ui';
 
 const PERIODS = [
@@ -78,7 +78,7 @@ export default function InsightsView({ authFetch, switches, switchId, onSwitchId
 
   return (
     <div className="space-y-5 animate-view">
-      <PageHeader title="Desempenho" subtitle={selected ? `${selected.name}, ${selected.ip_address}` : 'Latência, disponibilidade, perda e CPU de todos os switches'}>
+      <PageHeader icon={TrendingUp} title="Desempenho" subtitle={selected ? `${selected.name}, ${selected.ip_address}` : 'Latência, disponibilidade, perda e CPU de todos os switches'}>
         <select
           value={switchId}
           onChange={(e) => onSwitchId(e.target.value)}
@@ -101,27 +101,23 @@ export default function InsightsView({ authFetch, switches, switchId, onSwitchId
         <div className={`${CARD} h-56 animate-pulse`} />
       ) : (
         <>
-          <section className={`${CARD} grid grid-cols-2 md:grid-cols-4 gap-6 p-5`}>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
             {[
-              ['Disponibilidade', formatNumber(summary.availability_pct, 2), '%'],
-              ['Latência média', formatNumber(summary.latency_ms), 'ms'],
-              ['Perda de pacotes', formatNumber(summary.packet_loss_pct, 2), '%'],
-              ['CPU média', formatNumber(summary.cpu_pct), '%'],
-            ].map(([label, value, unit]) => (
-              <div key={label}>
-                <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
-                <div className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  {value} <span className="text-sm font-medium text-slate-400">{unit}</span>
-                </div>
-              </div>
+              ['Disponibilidade', 'availability_pct', '%', 2, 'var(--viz-good)'],
+              ['Latência média', 'latency_ms', 'ms', 1, 'var(--viz-1)'],
+              ['Perda de pacotes', 'packet_loss_pct', '%', 2, 'var(--viz-critical)'],
+              ['CPU média', 'cpu_pct', '%', 1, 'var(--viz-2)'],
+            ].map(([label, key, unit, digits, color]) => (
+              <KpiCard key={key} label={label} value={formatNumber(summary[key], digits)} unit={unit} color={color} values={data.series.map((p) => p[key])} />
             ))}
-          </section>
+          </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-            <Panel title="Latência" hint="Milissegundos" action={<Legend items={LATENCY} />}>
+            <Panel title="Latência" glow="var(--viz-1)" hint="Milissegundos" action={<Legend items={LATENCY} />}>
               <TimeSeries data={data.series} lines={LATENCY} bucketSeconds={data.bucket_seconds} unit=" ms" />
+              <ChartHint />
             </Panel>
-            <Panel title="Uso de CPU" hint="Percentual" action={data.has_cpu_support && <Legend items={CPU} />}>
+            <Panel title="Uso de CPU" glow="var(--viz-1)" hint="Percentual" action={data.has_cpu_support && <Legend items={CPU} />}>
               {data.has_cpu_support ? (
                 <TimeSeries data={data.series} lines={CPU} bucketSeconds={data.bucket_seconds} unit="%" domain={[0, 100]} />
               ) : (
@@ -130,7 +126,7 @@ export default function InsightsView({ authFetch, switches, switchId, onSwitchId
                 </div>
               )}
             </Panel>
-            <Panel title="Disponibilidade" hint="Percentual do tempo respondendo a ping ou à porta de gerência">
+            <Panel title="Disponibilidade" glow="var(--viz-good)" hint="Percentual do tempo respondendo a ping ou à porta de gerência">
               <TimeSeries
                 data={data.series}
                 lines={[{ key: 'availability_pct', label: 'Disponível', color: 'var(--viz-good)' }]}
@@ -139,7 +135,7 @@ export default function InsightsView({ authFetch, switches, switchId, onSwitchId
                 domain={[0, 100]}
               />
             </Panel>
-            <Panel title="Perda de pacotes" hint="Percentual, sem contar switches que apenas bloqueiam ping">
+            <Panel title="Perda de pacotes" glow="var(--viz-critical)" hint="Percentual, sem contar switches que apenas bloqueiam ping">
               <TimeSeries data={data.series} lines={[{ key: 'packet_loss_pct', label: 'Perda', color: 'var(--viz-critical)' }]} bucketSeconds={data.bucket_seconds} unit="%" />
             </Panel>
           </div>

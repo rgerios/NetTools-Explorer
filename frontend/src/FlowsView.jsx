@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Radar, Search, X } from 'lucide-react';
-import { Legend, StackedBars, formatNumber } from './charts';
-import { BTN, CARD, PageHeader, Panel, Segmented } from './ui';
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Radar, Search, X } from 'lucide-react';
+import FlowRadar from './FlowRadar';
+import { ChartHint, KpiCard, Legend, RankBars, StackedBars, formatNumber } from './charts';
+import { formatBytes } from './format';
+import { BTN, CARD, PageHeader, Panel, Segmented, StatPill } from './ui';
 
 const PERIODS = [
   { value: 1, label: '1h' },
@@ -11,18 +13,7 @@ const PERIODS = [
 ];
 const SERIES_COLORS = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'var(--viz-5)'];
 
-export function formatBytes(value) {
-  if (value == null) return '–';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  let v = value;
-  let i = 0;
-  while (v >= 1000 && i < units.length - 1) {
-    v /= 1000;
-    i += 1;
-  }
-  return `${formatNumber(v, v < 10 && i ? 1 : 0)} ${units[i]}`;
-}
-
+const compact = (v) => v.toLocaleString('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const formatMbps = (v) => `${formatNumber(v, v < 10 ? 2 : 1)} Mbit/s`;
 const when = (value) => new Date(`${value}Z`).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -44,29 +35,15 @@ function Place({ location }) {
   );
 }
 
-function HostTable({ rows, peerLabel, onSelect }) {
-  const max = Math.max(1, ...rows.map((r) => r.bytes));
-  return (
-    <ul className="space-y-3">
-      {rows.map((r) => (
-        <li key={r.ip} className="text-xs">
-          <div className="flex justify-between gap-3">
-            <IpButton ip={r.ip} onSelect={onSelect} />
-            <span className="tabular-nums font-semibold text-slate-900 dark:text-slate-50">{formatBytes(r.bytes)}</span>
-          </div>
-          <div className="h-1.5 my-1.5 rounded-r-full overflow-hidden" style={{ background: 'var(--viz-empty)' }}>
-            <div className="h-full rounded-r-full" style={{ width: `${(100 * r.bytes) / max}%`, background: 'var(--viz-1)' }} />
-          </div>
-          <div className="flex justify-between gap-3 text-[11px]">
-            <span className="truncate"><Place location={r.location} /></span>
-            <span className="shrink-0 text-slate-400">{r.peers} {peerLabel}</span>
-          </div>
-        </li>
-      ))}
-      {rows.length === 0 && <li className="text-xs text-slate-400 py-6 text-center">Sem tráfego no período.</li>}
-    </ul>
-  );
-}
+const hostBars = (rows, peerLabel) =>
+  rows.map((r) => ({
+    key: r.ip,
+    label: <span className="font-mono">{r.ip}</span>,
+    value: r.bytes,
+    text: formatBytes(r.bytes),
+    note: <Place location={r.location} />,
+    aside: `${r.peers} ${peerLabel}`,
+  }));
 
 function SetupGuide({ collectorHint }) {
   return (
@@ -151,12 +128,11 @@ export default function FlowsView({ authFetch, switches, ip, onIp }) {
   if (data?.timeline.some((t) => t.other > 0)) series.push({ key: 'other', label: 'Outros', color: 'var(--viz-neutral)' });
   const totals = data?.totals;
   const change = totals?.previous_bytes ? (100 * (totals.bytes - totals.previous_bytes)) / totals.previous_bytes : null;
-  const maxService = Math.max(1, ...(data?.services || []).map((s) => s.bytes));
-  const maxVlan = Math.max(1, ...(data?.vlans || []).map((v) => v.bytes));
+  const throughput = (data?.timeline || []).map((t) => series.reduce((sum, s) => sum + t[s.key], 0));
 
   return (
     <div className="space-y-5 animate-view">
-      <PageHeader title="Tráfego" subtitle="Quem fala com quem, por qual serviço, a partir do sFlow dos switches">
+      <PageHeader icon={ArrowLeftRight} title="Tráfego" subtitle="Quem fala com quem, por qual serviço, a partir do sFlow dos switches">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -208,33 +184,29 @@ export default function FlowsView({ authFetch, switches, ip, onIp }) {
         <SetupGuide collectorHint="o IP deste servidor" />
       ) : (
         <>
-          <section className={`${CARD} grid grid-cols-2 md:grid-cols-4 gap-6 p-5`}>
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Tráfego estimado</div>
-              <div className="mt-1 text-2xl font-bold tracking-tight">{formatBytes(totals.bytes)}</div>
-              {change != null && Math.abs(change) >= 1 && (
-                <div className={`mt-1 inline-flex items-center gap-0.5 text-[11px] font-medium ${change > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'}`}>
-                  {change > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-                  {formatNumber(Math.abs(change), 0)}% vs. período anterior
-                </div>
-              )}
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Pacotes estimados</div>
-              <div className="mt-1 text-2xl font-bold tracking-tight">{formatNumber(totals.packets, 0)}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Hosts de origem</div>
-              <div className="mt-1 text-2xl font-bold tracking-tight">{formatNumber(totals.hosts, 0)}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Amostras recebidas</div>
-              <div className="mt-1 text-2xl font-bold tracking-tight">{formatNumber(totals.samples, 0)}</div>
-            </div>
-          </section>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+            <KpiCard
+              label="Tráfego estimado"
+              value={formatBytes(totals.bytes)}
+              color="var(--viz-1)"
+              values={throughput}
+              sub={
+                change != null &&
+                Math.abs(change) >= 1 && (
+                  <span className="inline-flex items-center gap-0.5 font-medium">
+                    {change > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                    {formatNumber(Math.abs(change), 0)}% vs. período anterior
+                  </span>
+                )
+              }
+            />
+            <StatPill label="Pacotes estimados" value={compact(totals.packets)} glow="var(--viz-3)" note={totals.packets > 0 && `Média de ${formatNumber(totals.bytes / totals.packets, 0)} bytes por pacote`} />
+            <StatPill label="Hosts de origem" value={formatNumber(totals.hosts, 0)} glow="var(--viz-4)" note={`${data.exporters.length} ${data.exporters.length === 1 ? 'switch enviando' : 'switches enviando'} sFlow`} />
+            <StatPill label="Amostras recebidas" value={compact(totals.samples)} glow="var(--viz-5)" note={totals.samples > 0 && `Cada amostra representa cerca de ${formatNumber(totals.packets / totals.samples, 0)} pacotes`} />
+          </div>
 
           {data.suspects.length > 0 && (
-            <section className={`${CARD} p-4 border-amber-300 dark:border-amber-500/40`}>
+            <section className={`${CARD} p-4 border-amber-300 dark:border-amber-500/40`} style={{ '--glow': 'var(--viz-warning)' }}>
               <h3 className="text-[13px] font-semibold">Comportamento de varredura nas últimas 24h</h3>
               <ul className="mt-2 space-y-1 text-xs">
                 {data.suspects.map((s) => (
@@ -250,30 +222,21 @@ export default function FlowsView({ authFetch, switches, ip, onIp }) {
           )}
 
           <Panel title="Vazão por serviço" hint="Média em Mbit/s em cada intervalo, estimada pela taxa de amostragem" action={<Legend items={series} />}>
-            <StackedBars data={data.timeline} series={series} bucketSeconds={data.bucket_seconds} height={230} format={formatMbps} />
+            <StackedBars data={data.timeline} series={series} bucketSeconds={data.bucket_seconds} height={250} format={formatMbps} />
+            <ChartHint />
           </Panel>
+
+          <FlowRadar data={data} onSelect={onIp} />
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
             <Panel title="Quem mais envia" hint="Origem do tráfego e onde está ligado">
-              <HostTable rows={data.top_sources} peerLabel="destinos" onSelect={onIp} />
+              <RankBars items={hostBars(data.top_sources, 'destinos')} onSelect={onIp} />
             </Panel>
             <Panel title="Quem mais recebe">
-              <HostTable rows={data.top_destinations} peerLabel="origens" onSelect={onIp} />
+              <RankBars color="var(--viz-3)" items={hostBars(data.top_destinations, 'origens')} onSelect={onIp} />
             </Panel>
             <Panel title="Serviços">
-              <ul className="space-y-3">
-                {data.services.map((s) => (
-                  <li key={s.key} className="text-xs">
-                    <div className="flex justify-between gap-3">
-                      <span className="font-medium text-slate-700 dark:text-slate-200 truncate">{s.label}</span>
-                      <span className="tabular-nums font-semibold">{formatBytes(s.bytes)}</span>
-                    </div>
-                    <div className="h-1.5 mt-1.5 rounded-r-full overflow-hidden" style={{ background: 'var(--viz-empty)' }}>
-                      <div className="h-full rounded-r-full" style={{ width: `${(100 * s.bytes) / maxService}%`, background: 'var(--viz-1)' }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <RankBars color="var(--viz-4)" items={data.services.map((s) => ({ key: s.key, label: s.label, value: s.bytes, text: formatBytes(s.bytes) }))} />
             </Panel>
           </div>
 
@@ -303,19 +266,10 @@ export default function FlowsView({ authFetch, switches, ip, onIp }) {
               </div>
             </Panel>
             <Panel title="VLANs" className="xl:col-span-4">
-              <ul className="space-y-3">
-                {data.vlans.map((v) => (
-                  <li key={v.vlan ?? 'none'} className="text-xs">
-                    <div className="flex justify-between">
-                      <span className="font-medium">{v.vlan == null ? 'Sem tag' : `VLAN ${v.vlan}`}</span>
-                      <span className="tabular-nums font-semibold">{formatBytes(v.bytes)}</span>
-                    </div>
-                    <div className="h-1.5 mt-1.5 rounded-r-full overflow-hidden" style={{ background: 'var(--viz-empty)' }}>
-                      <div className="h-full rounded-r-full" style={{ width: `${(100 * v.bytes) / maxVlan}%`, background: 'var(--viz-1)' }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <RankBars
+                color="var(--viz-5)"
+                items={data.vlans.map((v) => ({ key: v.vlan ?? 'none', label: v.vlan == null ? 'Sem tag' : `VLAN ${v.vlan}`, value: v.bytes, text: formatBytes(v.bytes) }))}
+              />
             </Panel>
           </div>
 

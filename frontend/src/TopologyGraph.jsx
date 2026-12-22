@@ -59,7 +59,9 @@ export default function TopologyGraph({ topology, switches, onOpenSwitch }) {
   const [failedId, setFailedId] = useState(null);
   const health = useMemo(() => new Map(switches.map((s) => [s.id, s])), [switches]);
   const { links, position, width, height } = useMemo(() => buildLayout(topology.nodes, topology.edges, health), [topology, health]);
+  const [hoverId, setHoverId] = useState(null);
   const failed = health.get(failedId);
+  const near = new Set(hoverId == null ? [] : [hoverId, ...links.filter((l) => l.a === hoverId || l.b === hoverId).flatMap((l) => [l.a, l.b])]);
   const isolated = new Set(failed?.isolates || []);
 
   const stateOf = (node) => (node.id === failedId ? 'failed' : isolated.has(node.name) ? 'isolated' : 'ok');
@@ -90,7 +92,14 @@ export default function TopologyGraph({ topology, switches, onOpenSwitch }) {
               a.y === b.y
                 ? `M${x1},${y1} C${x1},${y1 + 36} ${x2},${y1 + 36} ${x2},${y1}`
                 : `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}`;
-            return <path key={l.key} d={path} fill="none" strokeWidth="2" className={cut || !l.up ? 'topo-link-cut' : 'topo-link'} />;
+            const broken = cut || !l.up;
+            const faded = hoverId != null && l.a !== hoverId && l.b !== hoverId;
+            return (
+              <g key={l.key} fill="none" strokeWidth="2" className={`topo-edge ${faded ? 'topo-faded' : ''}`}>
+                <path d={path} className={broken ? 'topo-link-cut' : 'topo-link'} />
+                {!broken && <path d={path} strokeWidth="2.5" className="topo-flow" />}
+              </g>
+            );
           })}
           {topology.nodes.map((n) => {
             const p = position.get(n.id);
@@ -106,10 +115,12 @@ export default function TopologyGraph({ topology, switches, onOpenSwitch }) {
                 tabIndex="0"
                 role="button"
                 aria-label={`Simular queda de ${n.name}`}
-                className={`topo-node topo-${state}`}
+                onMouseEnter={() => setHoverId(n.id)}
+                onMouseLeave={() => setHoverId(null)}
+                className={`topo-node topo-${state} ${hoverId != null && !near.has(n.id) ? 'topo-faded' : ''}`}
               >
                 <rect width={NODE_W} height={NODE_H} rx="12" />
-                <circle cx="16" cy="20" r="4.5" style={{ fill: color }} />
+                <circle cx="16" cy="20" r="4.5" className="viz-glow" style={{ fill: color, '--c': color }} />
                 <text x="28" y="24" className="topo-title">
                   {n.name.length > 18 ? `${n.name.slice(0, 17)}…` : n.name}
                 </text>
@@ -133,7 +144,7 @@ export default function TopologyGraph({ topology, switches, onOpenSwitch }) {
             </button>
           </>
         ) : (
-          <span className="text-slate-500 dark:text-slate-400">As ligações vêm dos vizinhos CDP/LLDP coletados. Tracejado indica uplink fora do ar.</span>
+          <span className="text-slate-500 dark:text-slate-400">As ligações vêm dos vizinhos CDP/LLDP coletados. Pontos em movimento são uplinks ativos; tracejado vermelho é uplink fora do ar.</span>
         )}
       </div>
     </Panel>

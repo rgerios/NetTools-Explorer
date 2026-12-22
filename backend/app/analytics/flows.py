@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-from sqlalchemy import distinct, func, or_
+from sqlalchemy import distinct, func, literal, or_
 from sqlalchemy.orm import Session
 
 from app.analytics.environment import _bucket_col, _bucket_range, bucket_seconds_for
@@ -21,6 +21,7 @@ SERVICES = {
 PROTOCOLS = {1: "ICMP", 2: "IGMP", 6: "TCP", 17: "UDP", 47: "GRE", 50: "ESP", 58: "ICMPv6", 89: "OSPF", 112: "VRRP"}
 WEB_PORTS = {53, 80, 123, 443, 8080, 8443}
 TOP = 10
+RADAR_HOSTS = 45
 TIMELINE_SERIES = 5
 SCAN_PORTS = 25
 SWEEP_HOSTS = 40
@@ -192,6 +193,28 @@ def build_flow_overview(db: Session, hours: int, switch_id: Optional[int] = None
             for value, mac, b, n, peers in rows
         ]
 
+    def radar_hosts():
+        """Busiest hosts with both directions added up, for the bubble chart."""
+        out = q.with_entities(
+            FlowRecord.src_ip.label("ip"), FlowRecord.src_mac.label("mac"), FlowRecord.bytes.label("sent"), literal(0).label("received")
+        )
+        into = q.with_entities(FlowRecord.dst_ip, FlowRecord.dst_mac, literal(0), FlowRecord.bytes)
+        both = out.union_all(into).subquery()
+        host, mac_col, sent, received = both.c
+        total = func.sum(sent + received)
+        rows = (
+            db.query(host, func.max(mac_col), total, func.sum(sent))
+            .filter(host != "outros")
+            .group_by(host)
+            .order_by(total.desc())
+            .limit(RADAR_HOSTS)
+            .all()
+        )
+        return [
+            {"ip": value, "bytes": int(b), "sent": int(s), "received": int(b) - int(s), "location": where(value, mac)}
+            for value, mac, b, s in rows
+        ]
+
     pair = (
         func.least(FlowRecord.src_ip, FlowRecord.dst_ip).label("a"),
         func.greatest(FlowRecord.src_ip, FlowRecord.dst_ip).label("b"),
@@ -231,6 +254,7 @@ def build_flow_overview(db: Session, hours: int, switch_id: Optional[int] = None
         "timeline": list(timeline.values()),
         "top_sources": ranked(FlowRecord.src_ip, FlowRecord.src_mac),
         "top_destinations": ranked(FlowRecord.dst_ip, FlowRecord.dst_mac),
+        "hosts": radar_hosts(),
         "conversations": [
             {"a": a, "b": b, "service": service_label(p, port), "bytes": int(n)} for a, b, p, port, n in conversations
         ],
