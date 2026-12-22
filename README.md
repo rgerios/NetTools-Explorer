@@ -45,6 +45,9 @@ Sete regras procuram varredura de rede e de portas, possível DDoS, SYN flood, e
 ### Correlação com firewall
 Os logs de tráfego do FortiGate (formato default) e do SonicWall (Enhanced Syslog) chegam pela porta de syslog, 5514. Em **Sistema > Firewalls** o firewall é autorizado, e cada alerta passa a mostrar usuário, regra, ação e a confiança da correspondência, considerando os IPs antes e depois do NAT. Para outro fabricante, crie um adaptador em `backend/app/firewall/adapters.py`.
 
+### Capacidade e custo
+**Monitoramento > Capacidade** mostra média, pico e percentil 95 de cada link, quais estão saturados ou ociosos e quando um link em crescimento chega ao limite de planejamento. A projeção só aparece com histórico suficiente (56 dias, ajustável) e informa o período usado. A aba de destinos separa o tráfego entre localidades, internet e AWS, com custo opcional a partir dos preços que você cadastrar. As faixas da AWS são baixadas só quando você pede, ou enviadas por arquivo.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 

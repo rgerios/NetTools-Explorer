@@ -326,6 +326,7 @@ class SflowInterface(Base):
     name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     name_source: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)  # manual | sflow | mac
     speed_bps: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    capacity_bps: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)  # contracted, when below the port speed
     oper_up: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     # access | internal (link to another exporter, left out of totals) | edge
     role_auto: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
@@ -366,6 +367,66 @@ class InterfaceTraffic(Base):
     check_samples: Mapped[int] = mapped_column(BigInteger, default=0)
     in_samples: Mapped[int] = mapped_column(BigInteger, default=0)
     out_samples: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class InterfaceDay(Base):
+    """Traffic of an interface in one local day, in bits per second."""
+
+    __tablename__ = "interface_days"
+
+    interface_id: Mapped[int] = mapped_column(ForeignKey("sflow_interfaces.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    seconds: Mapped[float] = mapped_column()  # covered by the counters
+    in_avg: Mapped[float] = mapped_column()
+    out_avg: Mapped[float] = mapped_column()
+    in_p95: Mapped[float] = mapped_column()
+    out_p95: Mapped[float] = mapped_column()
+    in_max: Mapped[float] = mapped_column()
+    out_max: Mapped[float] = mapped_column()
+
+
+class CapacitySettings(Base):
+    """Single row (id=1)."""
+
+    __tablename__ = "capacity_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    limit_pct: Mapped[float] = mapped_column(default=80.0)  # of the capacity: saturated, and target of the projection
+    idle_pct: Mapped[float] = mapped_column(default=5.0)
+    min_history_days: Mapped[int] = mapped_column(Integer, default=56)
+    trend_days: Mapped[int] = mapped_column(Integer, default=180)  # most history used
+    horizon_days: Mapped[int] = mapped_column(Integer, default=365)
+    horizon_factor: Mapped[float] = mapped_column(default=2.0)  # projects at most this many times the history
+    min_day_coverage_pct: Mapped[float] = mapped_column(default=50.0)
+    currency: Mapped[str] = mapped_column(String(8), default="US$")
+
+    days_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)  # last day in interface_days
+
+
+class CloudRanges(Base):
+    __tablename__ = "cloud_ranges"
+
+    provider: Mapped[str] = mapped_column(String(16), primary_key=True)
+    ranges: Mapped[list] = mapped_column(JSON)  # [[network, region]]
+    published: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    tried_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    auto_update: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TransferPrice(Base):
+    """Price of the volume from one place to another: any | internet | site |
+    site:ID | aws | aws:REGION."""
+
+    __tablename__ = "transfer_prices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    src: Mapped[str] = mapped_column(String(48))
+    dst: Mapped[str] = mapped_column(String(48))
+    price_per_gb: Mapped[float] = mapped_column()
+    free_gb: Mapped[float] = mapped_column(default=0.0)  # per month
 
 
 class KnownNetwork(Base):

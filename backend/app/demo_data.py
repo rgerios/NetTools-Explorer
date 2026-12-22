@@ -9,11 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.collectors.config_collector import _diff_counts, _hash_config
 from app.crypto import encrypt_secret
+from app.capacity.days import get_settings as capacity_settings
 from app.models import (
     DetectionSettings,
     Firewall,
     FirewallLog,
     FlowRecord,
+    InterfaceDay,
     InterfaceTraffic,
     KnownNetwork,
     MacEntry,
@@ -252,6 +254,7 @@ _SERVICES = [
     ("200.160.2.3", 6, 443, 9e7, 0.9),
     ("142.250.79.46", 6, 443, 1.2e8, 0.7),
     ("10.0.0.40", 17, 5060, 2e6, 0.4),
+    ("52.95.163.20", 6, 443, 5e7, 0.3),  # S3 in sa-east-1
 ]
 
 
@@ -344,6 +347,15 @@ def _add_sflow_health(db: Session, rng: random.Random, by_name: dict[str, Switch
             db.add(i)
             db.flush()
             base = 2e8 if p.is_uplink else rng.uniform(5e6, 6e7)
+            if p.is_uplink:
+                # Months of daily summaries, one link growing towards its contracted speed.
+                growth = 0.6e6 if sw.name == "SW-CLIN-ACC-02" else 0
+                i.capacity_bps = 400_000_000 if growth else None
+                for ago in range(150, 28, -1):
+                    day = (now - timedelta(days=ago)).date()
+                    level = (2.16e8 - growth * ago) * rng.uniform(0.95, 1.05) * (0.4 if day.weekday() >= 5 else 1)
+                    db.add(InterfaceDay(interface_id=i.id, day=day, seconds=86400, in_avg=level * 0.4, out_avg=level * 0.2, in_p95=level, out_p95=level * 0.6,
+                                        in_max=level * 1.1, out_max=level * 0.7))
             wrong = sw.name == "SW-HOSP-ACC-02" and index == 2
             # Uplinks get enough history to have a baseline, and one a spike.
             for step in range((29 if p.is_uplink else 1) * 24 * 12):
@@ -358,17 +370,19 @@ def _add_sflow_health(db: Session, rng: random.Random, by_name: dict[str, Switch
                                       samples=inside // 1000 // 2048, sampling_rate=2048, counted=False))
                 samples = max(20, inside // 900 // 2048)
                 estimate = int(inside * rng.gauss(1, 0.1) * (0.5 if wrong else 1))
-                traffic.append(dict(interface_id=i.id, resolution=60, bucket=ts, counter_seconds=60.0, in_bytes=inside, out_bytes=outside,
-                                    in_packets=inside // 900, out_packets=outside // 900, errors=0, discards=0,
+                traffic.append(dict(interface_id=i.id, resolution=60, bucket=ts, counter_seconds=300.0, in_bytes=inside * 5, out_bytes=outside * 5,
+                                    in_packets=inside // 180, out_packets=outside // 180, errors=0, discards=0,
                                     max_in_bps=inside * 8 / 60, max_out_bps=outside * 8 / 60,
-                                    est_in_bytes=estimate, est_out_bytes=0, check_bytes=estimate, check_samples=samples,
+                                    est_in_bytes=estimate * 5, est_out_bytes=0, check_bytes=estimate * 5, check_samples=samples,
                                     in_samples=samples, out_samples=0))
     db.bulk_insert_mappings(InterfaceTraffic, traffic)
+    row = capacity_settings(db)
+    row.days_until = (now - timedelta(days=29)).date()
     db.query(RollupState).delete()  # aggregate again from the first demo record
     db.query(DetectionSettings).update({"baseline_at": None, "evaluated_until": None})
     for cidr, name, critical in (("10.0.0.0/24", "Servidores", False), ("10.0.0.20/32", "PACS", True)):
         if not db.query(KnownNetwork.id).filter(KnownNetwork.cidr == cidr).first():
-            db.add(KnownNetwork(cidr=cidr, name=name, critical=critical))
+            db.add(KnownNetwork(cidr=cidr, name=name, critical=critical, site_id=by_name["SW-HOSP-CORE-01"].site_id))
 
 
 def seed_demo(db: Session) -> None:

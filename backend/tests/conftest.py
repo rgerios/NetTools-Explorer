@@ -17,6 +17,7 @@ def db(monkeypatch):
     from app import schema
     from app.database import Base
     from app.detection import anomaly, security
+    from app.capacity import cloud, days
     from app.firewall import collector as firewall
     from app.flows import collector, names, rollup
 
@@ -26,7 +27,7 @@ def db(monkeypatch):
     schema.prepare_database()
     schema.prepare_database()  # runs at every start
     make = sessionmaker(bind=engine, autoflush=False)
-    for module in (collector, rollup, anomaly, names, security, firewall):
+    for module in (collector, rollup, anomaly, names, security, firewall, cloud, days):
         monkeypatch.setattr(module, "SessionLocal", make)
     session = make()
     yield session

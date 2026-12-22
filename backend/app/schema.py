@@ -14,6 +14,7 @@ _COLUMNS = (
     ("automation_settings", "flow_1h_retention_days INTEGER NOT NULL DEFAULT 395"),
     ("automation_settings", "sflow_silent_minutes INTEGER NOT NULL DEFAULT 10"),
     ("automation_settings", "firewall_retention_days INTEGER NOT NULL DEFAULT 30"),
+    ("sflow_interfaces", "capacity_bps BIGINT"),
     ("sflow_interfaces", "data_since TIMESTAMP"),
     ("alerts", "kind VARCHAR(24) NOT NULL DEFAULT 'traffic'"),
     ("alerts", "subject VARCHAR(45)"),

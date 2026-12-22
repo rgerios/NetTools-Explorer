@@ -15,7 +15,7 @@ export function formatNumber(v, digits = 1) {
   return v == null ? '–' : v.toLocaleString('pt-BR', { maximumFractionDigits: digits });
 }
 
-function useWidth() {
+export function useWidth() {
   const ref = useRef(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -26,7 +26,7 @@ function useWidth() {
   return [ref, width];
 }
 
-function niceMax(value) {
+export function niceMax(value) {
   if (value <= 0) return 1;
   const magnitude = 10 ** Math.floor(Math.log10(value));
   const step = [1, 2, 2.5, 5, 10].find((s) => value <= s * magnitude);

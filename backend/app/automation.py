@@ -7,6 +7,8 @@ from sqlalchemy import and_, delete, inspect, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.applog import log_event
+from app.capacity.cloud import refresh_if_due
+from app.capacity.days import run_days
 from app.collectors.switch_collector import collect_switch_data
 from app.database import SessionLocal
 from app.demo_data import is_demo_address
@@ -21,6 +23,7 @@ from app.models import (
     FirewallLog,
     FlowRecord,
     FlowRollup,
+    InterfaceDay,
     InterfaceTraffic,
     SflowExporterHour,
     Switch,
@@ -38,6 +41,7 @@ DELETE_BATCH = 10_000
 ROLLUP_SECONDS = 60
 INTERFACE_SYNC_SECONDS = 600
 DNS_SECONDS = 60
+CLOUD_SECONDS = 600
 
 # Settings field with the number of days to keep (0 = forever) -> date columns,
 # each with the filter that picks its rows. The first one is shown on screen.
@@ -55,6 +59,7 @@ RETENTION = {
         (FlowRollup.bucket, FlowRollup.resolution == 3600),
         (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 3600),
         (SflowExporterHour.hour, None),
+        (InterfaceDay.day, None),
     ],
 }
 
@@ -211,6 +216,7 @@ async def cleanup_loop() -> None:
 async def rollup_loop() -> None:
     async def step():
         await asyncio.to_thread(run_rollups)
+        await asyncio.to_thread(run_days)
         await asyncio.to_thread(run_detection)
         await asyncio.to_thread(run_security)
         await asyncio.sleep(ROLLUP_SECONDS)
@@ -232,6 +238,14 @@ async def interface_sync_loop() -> None:
         await asyncio.sleep(INTERFACE_SYNC_SECONDS)
 
     await _repeat("sflow_interfaces", step)
+
+
+async def cloud_ranges_loop() -> None:
+    async def step():
+        await asyncio.to_thread(refresh_if_due)
+        await asyncio.sleep(CLOUD_SECONDS)
+
+    await _repeat("cloud_ranges", step)
 
 
 async def dns_loop() -> None:
