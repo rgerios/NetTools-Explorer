@@ -332,6 +332,7 @@ do_up() {
   echo "             http://localhost:3000  (sem TLS, redireciona para https)"
   echo "  API:       http://localhost:8000/api/health"
   echo "  Syslog:    UDP/TCP 5514"
+  echo "  sFlow:     UDP 6343"
   echo
 
   local admin_creds_file="$ROOT_DIR/secrets/admin_password.txt"

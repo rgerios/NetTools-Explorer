@@ -10,7 +10,7 @@ from app.applog import log_event
 from app.collectors.switch_collector import collect_switch_data
 from app.database import SessionLocal
 from app.demo_data import is_demo_address
-from app.models import AppLog, AutomationSettings, Switch, SwitchMetric, SyslogMessage
+from app.models import AppLog, AutomationSettings, FlowRecord, Switch, SwitchMetric, SyslogMessage
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,7 @@ RETENTION = {
     "metrics_retention_days": SwitchMetric.recorded_at,
     "syslog_retention_days": SyslogMessage.received_at,
     "app_log_retention_days": AppLog.created_at,
+    "flow_retention_days": FlowRecord.bucket,
 }
 
 # Progress of the running collection; None when idle. The API runs in one process.

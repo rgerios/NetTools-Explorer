@@ -22,6 +22,7 @@ const RETENTION = [
 const DATASETS = [
   ['metrics_retention_days', 'Métricas', 'Ping, perda e CPU'],
   ['syslog_retention_days', 'Syslogs', 'Mensagens recebidas dos equipamentos'],
+  ['flow_retention_days', 'Tráfego (sFlow)', 'Conversas agregadas por minuto'],
   ['app_log_retention_days', 'Logs da aplicação', 'Falhas de coleta e avisos internos'],
 ];
 const FIELDS = ['collect_enabled', 'collect_interval_minutes', ...DATASETS.map(([field]) => field)];

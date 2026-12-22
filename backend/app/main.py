@@ -15,7 +15,7 @@ from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.models import AutomationSettings, Site, User
-from app.routers import auth, automation, insights, logs, manual_topology, sites, switches, syslogs, users
+from app.routers import auth, automation, flows, insights, logs, manual_topology, sites, switches, syslogs, users
 from app.syslog.server import start_syslog_servers
 
 
@@ -48,6 +48,7 @@ def _add_missing_columns() -> None:
     after a deployment already exists have to be added here."""
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE switch_metrics ADD COLUMN IF NOT EXISTS reachable BOOLEAN"))
+        conn.execute(text("ALTER TABLE automation_settings ADD COLUMN IF NOT EXISTS flow_retention_days INTEGER DEFAULT 30"))
 
 
 def _seed_defaults() -> None:
@@ -115,6 +116,7 @@ app.include_router(manual_topology.router)
 app.include_router(users.router)
 app.include_router(logs.router)
 app.include_router(automation.router)
+app.include_router(flows.router)
 
 
 @app.get("/api/health")

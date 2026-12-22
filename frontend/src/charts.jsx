@@ -193,7 +193,7 @@ export function TimeSeries({ data, lines, bucketSeconds, unit = '', height = 220
   );
 }
 
-export function StackedBars({ data, series, bucketSeconds, height = 200 }) {
+export function StackedBars({ data, series, bucketSeconds, height = 200, format = (v) => v }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   const totals = data.map((d) => series.reduce((sum, s) => sum + d[s.key], 0));
@@ -241,7 +241,7 @@ export function StackedBars({ data, series, bucketSeconds, height = 200 }) {
           x={x(hover)}
           width={width}
           title={new Date(data[hover].t * 1000).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
-          rows={series.map((s) => ({ label: s.label, color: s.color, value: data[hover][s.key] }))}
+          rows={series.map((s) => ({ label: s.label, color: s.color, value: format(data[hover][s.key]) }))}
         />
       )}
     </div>

@@ -289,6 +289,8 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     for p in all_ports:
         ports_by_switch[p.switch_id].append(p)
 
+    from app.analytics.flows import flow_findings
+
     findings: list[dict[str, Any]] = []
 
     def add(severity: str, category: str, title: str, detail: str, action: str, switch_id: Optional[int] = None, tab: str = "switches"):
@@ -487,6 +489,10 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
             add("warning", "config-impact", f"Mais alertas após mudança de configuração em {by_id[snap.switch_id].name}",
                 f"Avisos e erros foram de {c['before']} para {c['after']} (janelas de 48h). Versão de {snap.snapshot_date:%d/%m}: +{snap.lines_added}/-{snap.lines_removed} linhas.",
                 "Revise o diff da configuração desse dia.", snap.switch_id)
+
+    for f in flow_findings(db, now):
+        add(f["severity"], f["category"], f["title"], f["detail"], f["action"], tab="flows")
+        findings[-1]["ip"] = f["ip"]
 
     findings.sort(key=lambda f: _SEVERITY_ORDER[f["severity"]])
 

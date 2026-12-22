@@ -57,6 +57,22 @@ services:
       - "5514:5514/udp"
       - "5514:5514/tcp"
 
+  flows:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nettools_flows
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "-m", "app.flow_runner"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://nettools:nettools_secret@postgres:5432/nettools_explorer
+      SFLOW_PORT: 6343
+    ports:
+      - "6343:6343/udp"
+
   frontend:
     build:
       context: ./frontend

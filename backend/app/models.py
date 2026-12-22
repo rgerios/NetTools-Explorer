@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -212,6 +212,30 @@ class AppLog(Base):
     switch: Mapped[Optional["Switch"]] = relationship()
 
 
+class FlowRecord(Base):
+    """sFlow samples of one minute, aggregated by exporter, conversation and
+    service. bytes/packets are estimates: sampled values x sampling rate."""
+
+    __tablename__ = "flow_records"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    bucket: Mapped[datetime] = mapped_column(DateTime, index=True)
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), nullable=True, index=True)
+    agent_ip: Mapped[str] = mapped_column(String(45))
+    src_ip: Mapped[str] = mapped_column(String(45), index=True)
+    dst_ip: Mapped[str] = mapped_column(String(45), index=True)
+    protocol: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    service_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    src_mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    dst_mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    input_if: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    packets: Mapped[int] = mapped_column(BigInteger, default=0)
+    samples: Mapped[int] = mapped_column(Integer, default=0)
+    sampling_rate: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class AutomationSettings(Base):
     """Single row (id=1): schedule, retention (days, 0 = forever) and last runs."""
 
@@ -223,6 +247,7 @@ class AutomationSettings(Base):
     metrics_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     syslog_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     app_log_retention_days: Mapped[int] = mapped_column(Integer, default=90)
+    flow_retention_days: Mapped[int] = mapped_column(Integer, default=30)
 
     collect_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     last_collect_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

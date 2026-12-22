@@ -22,6 +22,9 @@ Monitoramento periódico a cada **15 segundos** com visão consolidada por local
 ### Painel de saúde da rede
 Nota de 0 a 100, comparação com o período anterior e uma lista priorizada de problemas com a ação sugerida, cruzando syslog, ping, CPU, portas, MACs, STP e configuração. Inclui saúde por switch, mapa de calor de eventos, impacto da queda de cada switch e **Modo TV** para monitor de NOC. No mapa de topologia, clicar em um switch simula a queda dele.
 
+### Tráfego (sFlow)
+Coletor sFlow v5 na porta **UDP 6343**: quem mais envia e recebe, serviços, conversas, VLANs e vazão ao longo do tempo. Cada IP aparece com o switch e a porta onde está ligado (pela tabela MAC), e varreduras de rede viram alerta no Painel. Funciona com Dell OS10, Dell OS6 (N-Series) e outros equipamentos com sFlow.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 
@@ -62,7 +65,8 @@ flowchart LR
 1. **`postgres`** (`nettools_postgres`): Banco de dados PostgreSQL 16.
 2. **`backend`** (`nettools_backend`): API FastAPI, autenticação RBAC e coletores SSH/Telnet (`:8000`).
 3. **`syslog`** (`nettools_syslog`): Receptor Syslog UDP/TCP dedicado (`:5514/udp`, `:5514/tcp`).
-4. **`frontend`** (`nettools_frontend`): Interface React + Nginx com proxy reverso para `/api` (`:3000` HTTP, `:443` HTTPS).
+4. **`flows`** (`nettools_flows`): Coletor sFlow (`:6343/udp`), agregando o tráfego por minuto.
+5. **`frontend`** (`nettools_frontend`): Interface React + Nginx com proxy reverso para `/api` (`:3000` HTTP, `:443` HTTPS).
 
 ---
 
@@ -94,6 +98,7 @@ Acesse:
 - **Frontend (HTTP, redireciona para HTTPS)**: `http://localhost:3000`
 - **API / Swagger**: `http://localhost:8000/docs`
 - **Syslog**: UDP/TCP na porta `5514`
+- **sFlow**: UDP na porta `6343`
 
 ### Perfis de Acesso (Login)
 | Perfil | Permissões |

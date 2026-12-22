@@ -69,6 +69,7 @@ html.dark {
   --viz-2: #f47230;
   --viz-3: #00b894;
   --viz-4: #f2a600;
+  --viz-5: #ee7fac;
   --viz-good: #0fa87a;
   --viz-warning: #f2a600;
   --viz-critical: #dc3545;
@@ -81,6 +82,7 @@ html.dark {
   --viz-2: #e76624;
   --viz-3: #00a888;
   --viz-4: #d28e05;
+  --viz-5: #e24d8b;
   --viz-good: #12b886;
   --viz-warning: #e0a10b;
   --viz-critical: #ef5361;

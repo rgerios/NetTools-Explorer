@@ -17,6 +17,7 @@ import {
   Lock,
   LogOut,
   LayoutDashboard,
+  ArrowLeftRight,
   CalendarClock,
   Map,
   MapPin,
@@ -46,6 +47,7 @@ import {
 } from 'lucide-react';
 import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
+import FlowsView from './FlowsView';
 import InsightsView from './InsightsView';
 import TopologyGraph from './TopologyGraph';
 import { BTN, CARD, PageHeader, StatPill, logLevelClass, severityClass } from './ui';
@@ -166,6 +168,7 @@ export default function App() {
 
   const [topology, setTopology] = useState({ nodes: [], edges: [] });
   const [insightsSwitchId, setInsightsSwitchId] = useState('');
+  const [flowsIp, setFlowsIp] = useState('');
   const [macQuery, setMacQuery] = useState('');
   const [macResults, setMacResults] = useState([]);
   const [syslogs, setSyslogs] = useState([]);
@@ -396,6 +399,7 @@ export default function App() {
       return;
     }
     if (finding.tab === 'insights') setInsightsSwitchId(String(finding.switch_id));
+    if (finding.tab === 'flows') setFlowsIp(finding.ip || '');
     if (finding.tab === 'syslogs') {
       setSyslogSeverity('4');
       fetchSyslogs('4');
@@ -1078,6 +1082,7 @@ export default function App() {
         { id: 'briefing', label: 'Painel', icon: LayoutDashboard },
         { id: 'insights', label: 'Desempenho', icon: TrendingUp },
         { id: 'status', label: 'Status', icon: Activity },
+        { id: 'flows', label: 'Tráfego', icon: ArrowLeftRight },
         { id: 'syslogs', label: 'Syslogs', icon: Terminal },
       ],
     },
@@ -2323,6 +2328,8 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} ip={flowsIp} onIp={setFlowsIp} />}
 
         {tab === 'automation' && <AutomationView authFetch={authFetch} isAdmin={isAdmin} />}
 

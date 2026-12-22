@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.collectors.config_collector import _diff_counts, _hash_config
 from app.crypto import encrypt_secret
 from app.models import (
+    FlowRecord,
     MacEntry,
     ManualTopology,
     ManualTopologyEdge,
@@ -232,6 +233,58 @@ def _add_stp(db: Session, sw: Switch, uplink: str | None) -> None:
         db.add(inst)
 
 
+# (server ip, protocol, port, mean bytes per 10 minutes per client, clients share)
+_SERVICES = [
+    ("10.0.0.10", 17, 53, 2e5, 1.0),
+    ("10.0.0.10", 6, 445, 3e7, 0.6),
+    ("10.0.0.11", 6, 88, 1e5, 0.8),
+    ("10.0.0.20", 6, 104, 4e8, 0.15),
+    ("10.0.0.30", 6, 1433, 6e7, 0.3),
+    ("200.160.2.3", 6, 443, 9e7, 0.9),
+    ("142.250.79.46", 6, 443, 1.2e8, 0.7),
+    ("10.0.0.40", 17, 5060, 2e6, 0.4),
+]
+
+
+def _add_flows(db: Session, rng: random.Random, by_name: dict[str, Switch], now: datetime) -> None:
+    """Three days of sFlow aggregates from the access switches: business-hours
+    traffic, a nightly PACS backup and a host scanning the server network."""
+    hosts = []
+    for sw in by_name.values():
+        if "-ACC-" not in sw.name:
+            continue
+        for n, m in enumerate(db.query(MacEntry).filter(MacEntry.switch_id == sw.id).order_by(MacEntry.id).limit(6)):
+            ip = f"10.10.{sw.id % 250}.{n + 10}"
+            hosts.append((sw, ip, m.mac_address.replace(".", ""), m.vlan_id))
+    rows = []
+    for step in range(3 * 24 * 6, 0, -1):
+        ts = (now - timedelta(minutes=10 * step)).replace(second=0, microsecond=0)
+        local_hour = (ts.hour - 3) % 24
+        load = max(0.05, math.sin((local_hour - 7) / 12 * math.pi)) if 7 <= local_hour <= 19 else 0.05
+        for sw, ip, mac, vlan in hosts:
+            for server, proto, port, volume, share in _SERVICES:
+                if rng.random() > share * (0.3 + load):
+                    continue
+                b = int(volume * load * rng.uniform(0.4, 1.6))
+                for src, dst, smac, amount in ((ip, server, mac, b // 8), (server, ip, None, b)):
+                    rows.append(dict(bucket=ts, switch_id=sw.id, agent_ip=sw.ip_address, src_ip=src, dst_ip=dst,
+                                     protocol=proto, service_port=port, vlan=vlan, src_mac=smac, dst_mac=None if smac else mac,
+                                     input_if=None, bytes=amount, packets=max(1, amount // 900), samples=max(1, amount // 900 // 2048),
+                                     sampling_rate=2048))
+        if 1 <= local_hour <= 3:  # nightly PACS backup
+            rows.append(dict(bucket=ts, switch_id=by_name["SW-HOSP-DIST-01"].id, agent_ip=by_name["SW-HOSP-DIST-01"].ip_address,
+                             src_ip="10.0.0.20", dst_ip="10.0.0.50", protocol=6, service_port=445, vlan=30, src_mac=None, dst_mac=None,
+                             input_if=None, bytes=int(6e9 * rng.uniform(0.8, 1.2)), packets=4_000_000, samples=2000, sampling_rate=2048))
+    scanner_sw, scanner_ip, scanner_mac, _ = hosts[min(5, len(hosts) - 1)]
+    for minute in range(40):
+        ts = (now - timedelta(minutes=minute + 5)).replace(second=0, microsecond=0)
+        for port in rng.sample(range(1, 1024), 3):
+            rows.append(dict(bucket=ts, switch_id=scanner_sw.id, agent_ip=scanner_sw.ip_address, src_ip=scanner_ip,
+                             dst_ip=f"10.0.0.{rng.randint(2, 60)}", protocol=6, service_port=port, vlan=10, src_mac=scanner_mac,
+                             dst_mac=None, input_if=None, bytes=60 * 2048, packets=2048, samples=1, sampling_rate=2048))
+    db.bulk_insert_mappings(FlowRecord, rows)
+
+
 def seed_demo(db: Session) -> None:
     rng = random.Random(42)
     now = datetime.utcnow()
@@ -263,6 +316,8 @@ def seed_demo(db: Session) -> None:
             _add_stp(db, sw, uplink)
 
     _add_syslogs(db, rng, by_name, now)
+    db.flush()
+    _add_flows(db, rng, by_name, now)
 
     diagram = ManualTopology(name="Topologia Geral (Demo)")
     db.add(diagram)
