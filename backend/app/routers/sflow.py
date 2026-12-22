@@ -1,4 +1,5 @@
 import ipaddress
+from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.analytics.environment import bucket_seconds_for
 from app.auth import get_current_user, require_admin
 from app.database import get_db
+from app.detection.baseline import get_settings, learned
 from app.flows.monitoring import build_health, interface_series
 from app.models import KnownNetwork, SflowExporter, SflowInterface, Site, User
 
@@ -74,9 +76,16 @@ def update_interface(interface_id: int, payload: InterfaceIn, db: Session = Depe
 
 @router.get("/interfaces/{interface_id}/series")
 def series(interface_id: int, hours: int = Query(24, ge=1, le=2160), db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    _get(db, SflowInterface, interface_id)
+    interface = _get(db, SflowInterface, interface_id)
     size = 60 if hours <= 1 else bucket_seconds_for(hours)
-    return {"bucket_seconds": size, "series": interface_series(db, interface_id, hours, size)}
+    s = get_settings(db)
+    return {
+        "bucket_seconds": size,
+        "series": interface_series(db, interface, hours, size),
+        "learned": learned(interface, s, datetime.utcnow()),
+        "data_since": interface.data_since,
+        "learning_days": s.learning_days,
+    }
 
 
 def _network_out(n: KnownNetwork) -> dict:

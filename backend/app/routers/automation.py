@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app import automation
 from app.auth import get_current_user, require_admin
 from app.database import get_db
+from app.detection.baseline import get_settings as get_detection
 from app.models import User
 from app.schemas import AutomationIn
 
@@ -42,6 +43,9 @@ def get_automation(db: Session = Depends(get_db), _: User = Depends(get_current_
 
 @router.put("")
 def update_automation(payload: AutomationIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    learning = get_detection(db).learning_days
+    if payload.flow_5m_retention_days and payload.flow_5m_retention_days <= learning:
+        raise HTTPException(status_code=400, detail=f"O tráfego a cada 5 minutos precisa durar mais que o aprendizado ({learning} dias)")
     row = automation.get_settings(db)
     for field, value in payload.model_dump().items():
         setattr(row, field, value)

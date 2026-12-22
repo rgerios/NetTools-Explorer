@@ -13,6 +13,7 @@ _COLUMNS = (
     ("automation_settings", "flow_5m_retention_days INTEGER NOT NULL DEFAULT 90"),
     ("automation_settings", "flow_1h_retention_days INTEGER NOT NULL DEFAULT 395"),
     ("automation_settings", "sflow_silent_minutes INTEGER NOT NULL DEFAULT 10"),
+    ("sflow_interfaces", "data_since TIMESTAMP"),
     ("flow_records", "output_if BIGINT"),
     ("flow_records", "tcp_flags INTEGER"),
     ("flow_records", "syn_packets BIGINT NOT NULL DEFAULT 0"),

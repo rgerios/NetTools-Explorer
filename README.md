@@ -33,6 +33,9 @@ Para testar sem um switch, ou reproduzir uma captura (`tcpdump -w captura.pcap u
 docker exec nettools_flows python -m app.flows.replay synthetic --agent 10.99.0.1 --seconds 180
 ```
 
+### Alertas de tráfego
+Aprende o volume normal de cada link por dia da semana e hora (mediana e MAD) e avisa quando ele fica acima disso, com os principais IPs, serviços e uma hipótese a verificar. O aprendizado leva 4 semanas de contadores sFlow; antes disso a tela mostra "em aprendizado". Sensibilidade, volume mínimo, fuso, feriados e manutenções são ajustados em **Monitoramento > Alertas**.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 

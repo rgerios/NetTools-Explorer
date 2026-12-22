@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, CircleHelp, Pencil, RadioTower, Star, Trash2, VolumeX, X } from 'lucide-react';
-import { ChartHint, Legend, TimeSeries, formatNumber } from './charts';
+import LinkChart from './LinkChart';
+import { formatNumber } from './charts';
 import { BTN, CARD, PageHeader, Panel, Segmented, StatPill } from './ui';
 
 const PERIODS = [
@@ -9,10 +10,6 @@ const PERIODS = [
   { value: 24, label: '24h' },
 ];
 const ROLES = { access: 'Acesso', internal: 'Entre switches monitorados', edge: 'Saída da área monitorada' };
-const LINES = [
-  { key: 'in_mbps', label: 'Entrada', color: 'var(--viz-1)' },
-  { key: 'out_mbps', label: 'Saída', color: 'var(--viz-2)' },
-];
 const INPUT = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs';
 const HEAD = 'pb-2 pr-3 font-medium';
 
@@ -234,40 +231,6 @@ function Interfaces({ rows, period, onPeriod, isAdmin, selected, onSelect, onSav
   );
 }
 
-function InterfaceChart({ item, authFetch }) {
-  const [hours, setHours] = useState(24);
-  const [data, setData] = useState(null);
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
-      const res = await authFetch(`/api/sflow/interfaces/${item.id}/series?hours=${hours}`);
-      if (active && res.ok) setData(await res.json());
-    };
-    load();
-    const timer = setInterval(load, 60000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, hours]);
-  return (
-    <Panel
-      title={`Uso de ${item.name || `ifIndex ${item.if_index}`}`}
-      hint={`${item.switch_name || item.agent_ip}, média em Mbit/s medida pelos contadores`}
-      action={
-        <div className="flex flex-wrap items-center gap-4">
-          <Legend items={LINES} />
-          <Segmented options={[{ value: 1, label: '1h' }, { value: 24, label: '24h' }, { value: 168, label: '7 dias' }, { value: 720, label: '30 dias' }]} value={hours} onChange={setHours} />
-        </div>
-      }
-    >
-      {data ? <TimeSeries data={data.series} lines={LINES} bucketSeconds={data.bucket_seconds} unit=" Mbit/s" /> : <div className="h-[230px]" />}
-      <ChartHint />
-    </Panel>
-  );
-}
-
 function Networks({ request, isAdmin }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(EMPTY);
@@ -402,7 +365,7 @@ export default function SflowView({ authFetch, isAdmin }) {
             </Panel>
           )}
           <Interfaces rows={data.interfaces} period={hours} onPeriod={setHours} isAdmin={isAdmin} selected={current?.id} onSelect={setSelected} onSave={(i, body) => change(`/interfaces/${i.id}`, body)} />
-          {current && <InterfaceChart item={current} authFetch={authFetch} />}
+          {current && <LinkChart interfaceId={current.id} name={current.name || `ifIndex ${current.if_index}`} place={current.switch_name || current.agent_ip} authFetch={authFetch} />}
           <Networks request={request} isAdmin={isAdmin} />
         </>
       )}

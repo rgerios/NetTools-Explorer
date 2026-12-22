@@ -638,3 +638,21 @@ h3 {
 .no-fx .topo-flow {
   animation: none;
 }
+
+/* What is usual for the hour, behind a line chart. */
+.viz-band {
+  fill: var(--viz-neutral);
+  opacity: 0.13;
+}
+.viz-band-limit,
+.viz-band-expected {
+  fill: none;
+  stroke: var(--viz-neutral);
+  stroke-width: 1.5;
+}
+.viz-band-limit {
+  stroke-dasharray: 2 4;
+}
+.viz-band-expected {
+  stroke-dasharray: 6 4;
+}

@@ -213,17 +213,19 @@ function LatestMarker({ x, y, color, text }) {
   );
 }
 
-export function TimeSeries({ data, lines, bucketSeconds, unit = '', height = 230, domain }) {
+/** `band` names the keys with the usual value and the alert limit of each point. */
+export function TimeSeries({ data, lines, band, bucketSeconds, unit = '', height = 230, domain }) {
   const [ref, width] = useWidth();
   const id = useId().replace(/:/g, '');
   const plotWidth = width - PAD.left - PAD.right;
   const { view, zoomed, hover, drag, reset, handlers } = useZoom(data, bucketSeconds, (px, n) => Math.round(((px - PAD.left) / plotWidth) * (n - 1)));
-  const values = view.flatMap((d) => lines.map((l) => d[l.key])).filter((v) => v != null);
+  const values = view.flatMap((d) => [...lines.map((l) => d[l.key]), band && d[band.limit]]).filter((v) => v != null);
   const min = domain ? domain[0] : 0;
   const max = domain ? domain[1] : niceMax(Math.max(0, ...values) * 1.05);
   const baseline = height - PAD.bottom;
   const x = (i) => PAD.left + (view.length > 1 ? (i * plotWidth) / (view.length - 1) : plotWidth / 2);
   const y = (v) => PAD.top + (baseline - PAD.top) * (1 - (Math.max(v, min) - min) / (max - min));
+  const pointsOf = (key) => view.map((d, n) => (d[key] == null ? null : [x(n), y(d[key])]));
   const main = lines[0];
   const last = view.findLastIndex((d) => d[main.key] != null);
 
@@ -254,9 +256,16 @@ export function TimeSeries({ data, lines, bucketSeconds, unit = '', height = 230
             </defs>
             <Axes width={width} height={height} min={min} max={max} buckets={view.map((d) => d.t)} bucketSeconds={bucketSeconds} x={x} />
             <g clipPath={`url(#${id}c)`}>
+              {band && (
+                <>
+                  <path d={areaPath(pointsOf(band.limit), baseline)} className="viz-band" />
+                  <path d={linePath(pointsOf(band.limit))} className="viz-band-limit" />
+                  <path d={linePath(pointsOf(band.expected))} className="viz-band-expected" />
+                </>
+              )}
               {lines
                 .map((l, i) => {
-                  const points = view.map((d, n) => (d[l.key] == null ? null : [x(n), y(d[l.key])]));
+                  const points = pointsOf(l.key);
                   return (
                     <g key={l.key}>
                       <path d={areaPath(points, baseline)} fill={`url(#${id}f${i})`} />
@@ -298,7 +307,10 @@ export function TimeSeries({ data, lines, bucketSeconds, unit = '', height = 230
           x={x(hover)}
           width={width}
           title={fullTime(view[hover].t)}
-          rows={lines.map((l) => ({
+          rows={[
+            ...lines,
+            ...(band ? [{ key: band.expected, label: 'Normal', color: 'var(--viz-neutral)' }, { key: band.limit, label: 'Limite', color: 'var(--viz-neutral)' }] : []),
+          ].map((l) => ({
             label: l.label,
             color: l.color,
             value: view[hover][l.key] == null ? 'sem dado' : `${formatNumber(view[hover][l.key], 2)}${unit}`,

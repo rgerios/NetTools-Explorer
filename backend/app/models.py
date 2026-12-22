@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -331,6 +331,7 @@ class SflowInterface(Base):
     last_counter_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_ingress_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_egress_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    data_since: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # first counters kept
 
     @property
     def role(self) -> Optional[str]:
@@ -375,6 +376,90 @@ class KnownNetwork(Base):
     name: Mapped[str] = mapped_column(String(120))
     site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
     critical: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class DetectionSettings(Base):
+    """Single row (id=1). Every threshold of the anomaly detection."""
+
+    __tablename__ = "detection_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    timezone: Mapped[str] = mapped_column(String(64), default="America/Sao_Paulo")
+    learning_days: Mapped[int] = mapped_column(Integer, default=28)
+    deviations: Mapped[float] = mapped_column(default=5.0)  # MADs above the median
+    mad_floor_pct: Mapped[float] = mapped_column(default=10.0)  # least deviation, as % of the median
+    open_windows: Mapped[int] = mapped_column(Integer, default=3)  # of 5 minutes
+    close_windows: Mapped[int] = mapped_column(Integer, default=3)
+    min_excess_mbps: Mapped[float] = mapped_column(default=20.0)
+    min_excess_pps: Mapped[int] = mapped_column(Integer, default=5000)
+    critical_usage_pct: Mapped[float] = mapped_column(default=80.0)
+
+    baseline_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # NULL = compute again
+    evaluated_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class InterfaceBaseline(Base):
+    """Usual traffic of an interface in one hour of the local week."""
+
+    __tablename__ = "interface_baselines"
+
+    interface_id: Mapped[int] = mapped_column(ForeignKey("sflow_interfaces.id", ondelete="CASCADE"), primary_key=True)
+    metric: Mapped[str] = mapped_column(String(8), primary_key=True)  # in_bps | out_bps | in_pps | out_pps
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True)  # weekday (Monday = 0) * 24 + hour
+    median: Mapped[float] = mapped_column()
+    mad: Mapped[float] = mapped_column()
+    days: Mapped[int] = mapped_column(Integer)  # distinct days it was learned from
+
+
+class CalendarException(Base):
+    """Holidays and maintenance, left out of the learning. Maintenance also
+    holds back new alerts."""
+
+    __tablename__ = "calendar_exceptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))  # holiday | maintenance
+    name: Mapped[str] = mapped_column(String(120))
+    starts_at: Mapped[datetime] = mapped_column(DateTime)
+    ends_at: Mapped[datetime] = mapped_column(DateTime)
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), nullable=True)
+
+
+class Alert(Base):
+    """One incident. The same traffic crossing several links is one alert."""
+
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    severity: Mapped[str] = mapped_column(String(16))  # warning | critical
+    started_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    # anomaly: left out of the learning. expected: learned as normal.
+    verdict: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    hypothesis: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    links: Mapped[list["AlertLink"]] = relationship(back_populates="alert", cascade="all, delete-orphan", order_by="AlertLink.id")
+
+
+class AlertLink(Base):
+    __tablename__ = "alert_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), index=True)
+    interface_id: Mapped[int] = mapped_column(ForeignKey("sflow_interfaces.id", ondelete="CASCADE"), index=True)
+    metric: Mapped[str] = mapped_column(String(8))
+    current: Mapped[float] = mapped_column()
+    expected: Mapped[float] = mapped_column()
+    peak: Mapped[float] = mapped_column()
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    last_exceeded_at: Mapped[datetime] = mapped_column(DateTime)  # end of the last window above the limit
+    last_data_at: Mapped[datetime] = mapped_column(DateTime)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    alert: Mapped["Alert"] = relationship(back_populates="links")
+    interface: Mapped["SflowInterface"] = relationship()
 
 
 class AutomationSettings(Base):

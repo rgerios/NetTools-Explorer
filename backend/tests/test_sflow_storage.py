@@ -1,36 +1,4 @@
-"""Needs PostgreSQL: set TEST_DATABASE_URL to an empty database whose name
-ends in _test (its tables are dropped)."""
-
-import os
 from datetime import datetime, timedelta
-
-import pytest
-
-URL = os.environ.get("TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(not URL.endswith("_test"), reason="TEST_DATABASE_URL not set")
-
-
-@pytest.fixture
-def db(monkeypatch):
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import sessionmaker
-
-    from app import schema
-    from app.database import Base
-    from app.flows import collector, rollup
-
-    engine = create_engine(URL)
-    Base.metadata.drop_all(engine)
-    monkeypatch.setattr(schema, "engine", engine)
-    schema.prepare_database()
-    schema.prepare_database()  # runs at every start
-    make = sessionmaker(bind=engine, autoflush=False)
-    monkeypatch.setattr(collector, "SessionLocal", make)
-    monkeypatch.setattr(rollup, "SessionLocal", make)
-    session = make()
-    yield session
-    session.close()
-    engine.dispose()
 
 
 def add_switches(db):
@@ -101,7 +69,7 @@ def test_collection_to_overview(db):
     assert checked.count("ok") >= 3 and "no-counters" not in checked
     assert all(e["status"] == "silent" for e in health["exporters"])  # last data is 18 minutes old
     assert all(e["lost"] == 0 for e in health["exporters"])
-    points = [p for p in interface_series(db, health["interfaces"][0]["id"], 1, 60) if p["in_mbps"]]
+    points = [p for p in interface_series(db, db.get(SflowInterface, health["interfaces"][0]["id"]), 1, 60) if p["in_mbps"]]
     assert points and all(abs(p["in_mbps"] - 50) < 0.5 for p in points)
 
     # Rollups keep the totals, also when a minute arrives late.

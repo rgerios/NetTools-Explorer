@@ -10,6 +10,7 @@ from app.applog import log_event
 from app.collectors.switch_collector import collect_switch_data
 from app.database import SessionLocal
 from app.demo_data import is_demo_address
+from app.detection.anomaly import run_detection
 from app.flows.inventory import sync_interfaces
 from app.flows.rollup import run_rollups
 from app.models import (
@@ -205,6 +206,7 @@ async def cleanup_loop() -> None:
 async def rollup_loop() -> None:
     async def step():
         await asyncio.to_thread(run_rollups)
+        await asyncio.to_thread(run_detection)
         await asyncio.sleep(ROLLUP_SECONDS)
 
     await _repeat("flow_rollup", step)

@@ -290,6 +290,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
         ports_by_switch[p.switch_id].append(p)
 
     from app.analytics.flows import flow_findings
+    from app.detection.anomaly import alert_findings
 
     findings: list[dict[str, Any]] = []
 
@@ -490,7 +491,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 f"Avisos e erros foram de {c['before']} para {c['after']} (janelas de 48h). Versão de {snap.snapshot_date:%d/%m}: +{snap.lines_added}/-{snap.lines_removed} linhas.",
                 "Revise o diff da configuração desse dia.", snap.switch_id)
 
-    for f in flow_findings(db, now):
+    for f in alert_findings(db) + flow_findings(db, now):
         add(f["severity"], f["category"], f["title"], f["detail"], f["action"], f.get("switch_id"), f.get("tab", "flows"))
         findings[-1]["ip"] = f.get("ip")
 

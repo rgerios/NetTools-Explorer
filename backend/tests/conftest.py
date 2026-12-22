@@ -1,0 +1,33 @@
+"""Database tests need PostgreSQL: set TEST_DATABASE_URL to an empty database
+whose name ends in _test (its tables are dropped)."""
+
+import os
+
+import pytest
+
+
+@pytest.fixture
+def db(monkeypatch):
+    url = os.environ.get("TEST_DATABASE_URL", "")
+    if not url.endswith("_test"):
+        pytest.skip("TEST_DATABASE_URL not set")
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app import schema
+    from app.database import Base
+    from app.detection import anomaly
+    from app.flows import collector, rollup
+
+    engine = create_engine(url)
+    Base.metadata.drop_all(engine)
+    monkeypatch.setattr(schema, "engine", engine)
+    schema.prepare_database()
+    schema.prepare_database()  # runs at every start
+    make = sessionmaker(bind=engine, autoflush=False)
+    for module in (collector, rollup, anomaly):
+        monkeypatch.setattr(module, "SessionLocal", make)
+    session = make()
+    yield session
+    session.close()
+    engine.dispose()

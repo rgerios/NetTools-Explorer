@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.demo_data import is_demo_address
+from app.detection.baseline import expected_series
 from app.models import AutomationSettings, InterfaceTraffic, SflowExporter, SflowExporterHour, SflowInterface, Switch
 
 # Loss above this share of the datagrams is worth a warning.
@@ -213,7 +214,7 @@ def sflow_findings(db: Session, now: datetime) -> list[dict[str, Any]]:
     return findings
 
 
-def interface_series(db: Session, interface_id: int, hours: int, size: int) -> list[dict[str, Any]]:
+def interface_series(db: Session, interface: SflowInterface, hours: int, size: int) -> list[dict[str, Any]]:
     from app.analytics.environment import _bucket_col, _bucket_range
 
     now = datetime.utcnow()
@@ -223,18 +224,21 @@ def interface_series(db: Session, interface_id: int, hours: int, size: int) -> l
     col = _bucket_col(t.bucket, size)
     rows = (
         db.query(col.label("b"), func.sum(t.counter_seconds), func.sum(t.in_bytes), func.sum(t.out_bytes))
-        .filter(t.interface_id == interface_id, t.resolution == resolution, t.bucket >= since)
+        .filter(t.interface_id == interface.id, t.resolution == resolution, t.bucket >= since)
         .group_by("b")
     )
     found = {int(b): (float(s), float(i), float(o)) for b, s, i, o in rows}
     out = []
-    for b in _bucket_range(since, now, size):
+    buckets = _bucket_range(since, now, size)
+    bands = {side: expected_series(db, interface, f"{side}_bps", buckets, size) for side in ("in", "out")}
+    for n, b in enumerate(buckets):
         seconds, inside, outside = found.get(b, (0, 0, 0))
         out.append(
             {
                 "t": b,
                 "in_mbps": inside * 8 / seconds / 1e6 if seconds else None,
                 "out_mbps": outside * 8 / seconds / 1e6 if seconds else None,
+                **{f"{side}_{k}": v for side, band in bands.items() if band[n] for k, v in band[n].items()},
             }
         )
     return out

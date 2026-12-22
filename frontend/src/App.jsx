@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  BellRing,
   AlertTriangle,
   Bell,
   Box,
@@ -43,6 +44,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import AlertsView from './AlertsView';
 import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
 import FlowsView from './FlowsView';
@@ -1070,6 +1072,7 @@ export default function App() {
         { id: 'insights', label: 'Desempenho', icon: TrendingUp },
         { id: 'status', label: 'Status', icon: Activity },
         { id: 'flows', label: 'Tráfego', icon: ArrowLeftRight },
+        { id: 'alerts', label: 'Alertas', icon: BellRing },
         { id: 'syslogs', label: 'Syslogs', icon: Terminal },
       ],
     },
@@ -2296,6 +2299,18 @@ export default function App() {
         )}
 
         {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} ip={flowsIp} onIp={setFlowsIp} />}
+
+        {tab === 'alerts' && (
+          <AlertsView
+            authFetch={authFetch}
+            isAdmin={isAdmin}
+            switches={switches}
+            onIp={(value) => {
+              setFlowsIp(value);
+              setTab('flows');
+            }}
+          />
+        )}
 
         {tab === 'sflow' && <SflowView authFetch={authFetch} isAdmin={isAdmin} />}
 

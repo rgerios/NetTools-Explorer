@@ -63,7 +63,10 @@ export default function AutomationView({ authFetch, isAdmin }) {
 
   const request = async (path = '', options) => {
     const res = await authFetch(`/api/automation${path}`, options);
-    if (!res.ok) throw new Error();
+    if (!res.ok) {
+      const { detail } = await res.json().catch(() => ({}));
+      throw new Error(typeof detail === 'string' ? detail : '');
+    }
     const data = await res.json();
     setState(data);
     setForm((current) => current || Object.fromEntries(FIELDS.map((f) => [f, data[f]])));
@@ -87,8 +90,8 @@ export default function AutomationView({ authFetch, isAdmin }) {
     try {
       await request('', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
       setMessage('Alterações salvas.');
-    } catch {
-      setMessage('Não foi possível salvar.');
+    } catch (e) {
+      setMessage(e.message || 'Não foi possível salvar.');
     } finally {
       setSaving(false);
     }
