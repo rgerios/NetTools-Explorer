@@ -32,6 +32,7 @@ from app.models import (
     SwitchMetric,
     SyslogMessage,
 )
+from app.notify.service import run_notifications
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ ROLLUP_SECONDS = 60
 INTERFACE_SYNC_SECONDS = 600
 DNS_SECONDS = 60
 CLOUD_SECONDS = 600
+NOTIFY_SECONDS = 20
 
 # Settings field with the number of days to keep (0 = forever) -> date columns,
 # each with the filter that picks its rows. The first one is shown on screen.
@@ -250,6 +252,14 @@ async def cloud_ranges_loop() -> None:
         await asyncio.sleep(CLOUD_SECONDS)
 
     await _repeat("cloud_ranges", step)
+
+
+async def notify_loop() -> None:
+    async def step():
+        await asyncio.to_thread(run_notifications)
+        await asyncio.sleep(NOTIFY_SECONDS)
+
+    await _repeat("notifications", step)
 
 
 async def dns_loop() -> None:

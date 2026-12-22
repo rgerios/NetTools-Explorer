@@ -274,11 +274,12 @@ def alert_firewall(alert_id: int, db: Session = Depends(get_db), _: User = Depen
 
 
 @router.patch("/{alert_id}", status_code=204)
-def judge(alert_id: int, payload: VerdictIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def judge(alert_id: int, payload: VerdictIn, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     alert = db.get(Alert, alert_id)
     if alert is None:
         raise HTTPException(status_code=404, detail="Alerta não encontrado")
     alert.verdict = payload.verdict
+    alert.judged_at, alert.judged_by = (datetime.utcnow(), user.username) if payload.verdict else (None, None)
     if alert.kind == "traffic":
         _learn_again(db)
     db.commit()

@@ -51,6 +51,11 @@ Os logs de tráfego do FortiGate (formato default) e do SonicWall (Enhanced Sysl
 ### Dependências
 **Monitoramento > Dependências** mostra quem inicia e quem atende cada conversa, por localidade, sub-rede ou ativo. Selecione um servidor para ver e exportar em CSV as dependências dele, com aviso do que a amostragem pode não ter visto. A aba **VLANs** traz a matriz entre VLANs, também em CSV, e a aba **Política** compara o observado com as regras que você escrever, sem bloquear nada. O mapa é atualizado a cada hora cheia; conversas novas só são apontadas quando há histórico do período anterior completo.
 
+### Visão do cliente
+- **Resumo executivo:** saúde, incidentes, links críticos e recomendações em linguagem simples, e o relatório mensal em PDF, com ou sem IPs e nomes.
+- **Notificações** (só administradores): e-mail, Teams, Slack ou webhook, com agrupamento, horário de silêncio e silenciamento. Nada é enviado até você criar um canal, e IPs e nomes só saem se você marcar a opção no canal.
+- **Linha do tempo:** em cada alerta, o início, o pico, os envolvidos, os avisos enviados e o encerramento.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 

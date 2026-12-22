@@ -29,6 +29,8 @@ import {
   Router,
   ScrollText,
   Gauge,
+  Presentation,
+  Send,
   Workflow,
   RadioTower,
   ShieldHalf,
@@ -54,6 +56,8 @@ import FlowsView, { FLOW_FILTER } from './FlowsView';
 import InsightsView from './InsightsView';
 import CapacityView from './CapacityView';
 import DependenciesView from './DependenciesView';
+import ExecutiveView from './ExecutiveView';
+import NotificationsView from './NotificationsView';
 import FirewallsView from './FirewallsView';
 import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
@@ -1079,6 +1083,7 @@ export default function App() {
       title: 'Monitoramento',
       items: [
         { id: 'briefing', label: 'Painel', icon: LayoutDashboard },
+        { id: 'executive', label: 'Resumo executivo', icon: Presentation },
         { id: 'insights', label: 'Desempenho', icon: TrendingUp },
         { id: 'status', label: 'Status', icon: Activity },
         { id: 'flows', label: 'Tráfego', icon: ArrowLeftRight },
@@ -1102,6 +1107,7 @@ export default function App() {
       items: [
         { id: 'sflow', label: 'Coleta sFlow', icon: RadioTower },
         { id: 'firewalls', label: 'Firewalls', icon: ShieldHalf },
+        ...(isAdmin ? [{ id: 'notifications', label: 'Notificações', icon: Send }] : []),
         { id: 'automation', label: 'Automação', icon: CalendarClock },
         { id: 'app-logs', label: 'Logs da aplicação', icon: ScrollText },
         ...(isAdmin ? [{ id: 'users', label: 'Usuários', icon: UserCog }] : []),
@@ -2312,6 +2318,10 @@ export default function App() {
         )}
 
         {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} sites={sites} filter={flowFilter} onFilter={setFlowFilter} />}
+
+        {tab === 'executive' && <ExecutiveView authFetch={authFetch} onTab={setTab} />}
+
+        {tab === 'notifications' && isAdmin && <NotificationsView authFetch={authFetch} switches={switches} />}
 
         {tab === 'alerts' && (
           <AlertsView

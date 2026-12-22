@@ -8,13 +8,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import hash_password
-from app.automation import cleanup_loop, cloud_ranges_loop, collection_loop, dns_loop, interface_sync_loop, rollup_loop
+from app.automation import cleanup_loop, cloud_ranges_loop, collection_loop, dns_loop, interface_sync_loop, notify_loop, rollup_loop
 from app.collectors.config_monitor import config_snapshot_loop
 from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import SessionLocal
 from app.models import AutomationSettings, Site, User
-from app.routers import alerts, auth, automation, capacity, dependencies, firewalls, flows, insights, logs, manual_topology, sflow, sites, switches, syslogs, users
+from app.routers import alerts, auth, automation, capacity, dependencies, firewalls, flows, insights, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, users
 from app.schema import prepare_database
 from app.syslog.server import start_syslog_servers
 
@@ -72,7 +72,7 @@ async def lifespan(app: FastAPI):
     ping_task = asyncio.create_task(ping_monitor_loop(interval_seconds=60))
     config_task = asyncio.create_task(config_snapshot_loop(interval_seconds=86400))
     automation_tasks = [
-        asyncio.create_task(loop()) for loop in (collection_loop, cleanup_loop, rollup_loop, interface_sync_loop, dns_loop, cloud_ranges_loop)
+        asyncio.create_task(loop()) for loop in (collection_loop, cleanup_loop, rollup_loop, interface_sync_loop, dns_loop, cloud_ranges_loop, notify_loop)
     ]
     yield
     for task in automation_tasks:
@@ -101,6 +101,8 @@ os.makedirs("uploads/topology", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 app.include_router(auth.router)
+app.include_router(notifications.router)
+app.include_router(reports.router)
 app.include_router(dependencies.router)
 app.include_router(sites.router)
 app.include_router(switches.router)

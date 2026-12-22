@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertOctagon, AlertTriangle, BellRing, ChevronDown, GraduationCap, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import FirewallMatch from './FirewallMatch';
+import IncidentTimeline from './IncidentTimeline';
 import LinkChart from './LinkChart';
 import SecurityRules, { SAMPLING_NOTE } from './SecurityRules';
 import { RankBars, formatNumber } from './charts';
@@ -126,6 +127,7 @@ function AlertCard({ alert, expanded, onToggle, onUsage, onJudge, authFetch, isA
             </div>
           )}
           <LinkChart interfaceId={link.interface_id} name={link.name} place={link.switch_name} direction={link.metric.split('_')[0]} authFetch={authFetch} onUsage={onUsage} />
+          <IncidentTimeline alertId={alert.id} authFetch={authFetch} />
           <FirewallMatch alertId={alert.id} authFetch={authFetch} />
           <button onClick={() => onUsage(usage())} className={BTN.secondary}>Ver quem usou o link durante o alerta</button>
           {isAdmin && (
@@ -200,6 +202,7 @@ function SecurityCard({ alert, expanded, onToggle, onUsage, onJudge, onExcept, a
               );
             })}
           </div>
+          <IncidentTimeline alertId={alert.id} authFetch={authFetch} />
           <FirewallMatch alertId={alert.id} authFetch={authFetch} />
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Baseado em {formatNumber(samples, 0)} {samples === 1 ? 'amostra' : 'amostras'}. {SAMPLING_NOTE}

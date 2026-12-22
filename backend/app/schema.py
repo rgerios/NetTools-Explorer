@@ -16,6 +16,8 @@ _COLUMNS = (
     ("automation_settings", "firewall_retention_days INTEGER NOT NULL DEFAULT 30"),
     ("automation_settings", "dependency_retention_days INTEGER NOT NULL DEFAULT 180"),
     ("known_networks", "vlan INTEGER"),
+    ("alerts", "judged_at TIMESTAMP"),
+    ("alerts", "judged_by VARCHAR(64)"),
     ("sflow_interfaces", "capacity_bps BIGINT"),
     ("sflow_interfaces", "data_since TIMESTAMP"),
     ("alerts", "kind VARCHAR(24) NOT NULL DEFAULT 'traffic'"),

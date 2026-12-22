@@ -629,6 +629,8 @@ class Alert(Base):
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     # anomaly: left out of the learning. expected: learned as normal.
     verdict: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    judged_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    judged_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     hypothesis: Mapped[str] = mapped_column(Text, default="")
     evidence: Mapped[dict] = mapped_column(JSON, default=dict)
 
@@ -652,6 +654,75 @@ class AlertLink(Base):
 
     alert: Mapped["Alert"] = relationship(back_populates="links")
     interface: Mapped["SflowInterface"] = relationship()
+
+
+class NotificationSettings(Base):
+    """Single row (id=1). Also what the reports say about the client."""
+
+    __tablename__ = "notification_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_name: Mapped[str] = mapped_column(String(120), default="")
+    app_url: Mapped[str] = mapped_column(String(300), default="")  # link in the messages
+    availability_goal: Mapped[float] = mapped_column(default=99.0)
+    group_minutes: Mapped[int] = mapped_column(Integer, default=5)
+    quiet_start: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)  # local HH:MM; critical alerts ignore it
+    quiet_end: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
+    smtp_host: Mapped[str] = mapped_column(String(255), default="")
+    smtp_port: Mapped[int] = mapped_column(Integer, default=587)
+    smtp_security: Mapped[str] = mapped_column(String(8), default="starttls")  # starttls | ssl | none
+    smtp_user: Mapped[str] = mapped_column(String(255), default="")
+    smtp_password: Mapped[str] = mapped_column(Text, default="")  # encrypted
+    smtp_from: Mapped[str] = mapped_column(String(255), default="")
+
+
+class NotificationChannel(Base):
+    __tablename__ = "notification_channels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))  # email | teams | slack | webhook
+    secret: Mapped[str] = mapped_column(Text)  # encrypted JSON: to, or url and key
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    group: Mapped[str] = mapped_column("alert_group", String(16), default="all")  # all | traffic | security
+    min_severity: Mapped[str] = mapped_column(String(16), default="warning")
+    include_details: Mapped[bool] = mapped_column(Boolean, default=False)  # addresses and names leave the network
+    send_closed: Mapped[bool] = mapped_column(Boolean, default=True)
+    send_report: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_report: Mapped[str] = mapped_column(String(7), default="")  # month, YYYY-MM
+    after_alert_id: Mapped[int] = mapped_column(Integer, default=0)  # older alerts are not told
+    last_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    next_try_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class NotificationEvent(Base):
+    __tablename__ = "notification_events"
+    __table_args__ = (Index("ix_notification_events_alert", "alert_id", "channel_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("notification_channels.id", ondelete="CASCADE"))
+    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"))
+    event: Mapped[str] = mapped_column(String(16))  # open | critical | closed | reopened
+    severity: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending | sent | silenced | failed
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class NotificationSilence(Base):
+    """Alerts that fit every filled field are not told until then."""
+
+    __tablename__ = "notification_silences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    reason: Mapped[str] = mapped_column(String(120))
+    until: Mapped[datetime] = mapped_column(DateTime, index=True)
+    kind: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    subject: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
 
 
 class Firewall(Base):

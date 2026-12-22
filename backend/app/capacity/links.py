@@ -33,7 +33,7 @@ SELECT t.interface_id, sum(counter_seconds), sum(in_bytes) * 8 / sum(counter_sec
     coalesce(sum(counter_seconds) FILTER (WHERE out_bytes * 8 / counter_seconds >= :limit * coalesce(i.capacity_bps, i.speed_bps)), 0),
     min(bucket)
 FROM interface_traffic t JOIN sflow_interfaces i ON i.id = t.interface_id
-WHERE resolution = :size AND bucket >= :since AND counter_seconds > 0 GROUP BY t.interface_id
+WHERE resolution = :size AND bucket >= :since AND bucket < :until AND counter_seconds > 0 GROUP BY t.interface_id
 """
 
 
@@ -147,12 +147,13 @@ def _today(db: Session, now: datetime) -> date:
     return local_day(now, ZoneInfo(detection_settings(db).timezone))
 
 
-def links_usage(db: Session, days: int, now: Optional[datetime] = None) -> dict[str, Any]:
+def links_usage(db: Session, days: int, now: Optional[datetime] = None, fine: Optional[bool] = None) -> dict[str, Any]:
+    """`fine` False reads the hourly data, the only one left of an old period."""
     now = now or datetime.utcnow()
     s = get_settings(db)
     today = _today(db, now)
-    size = 300 if days <= FINE_DAYS else 3600
-    usage = {r[0]: r[1:] for r in db.execute(text(_USAGE), {"limit": s.limit_pct / 100, "size": size, "since": now - timedelta(days=days)})}
+    size = 300 if (days <= FINE_DAYS if fine is None else fine) else 3600
+    usage = {r[0]: r[1:] for r in db.execute(text(_USAGE), {"limit": s.limit_pct / 100, "size": size, "since": now - timedelta(days=days), "until": now})}
     daily = _daily(db, s, today)
     switches = {sw.ip_address: sw for sw in db.query(Switch)}
     out = []
