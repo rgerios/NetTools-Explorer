@@ -10,6 +10,7 @@ import {
   Clock,
   Crown,
   Stethoscope,
+  Wrench,
   GitBranch,
   HardDrive,
   History,
@@ -57,6 +58,7 @@ import FlowsView, { FLOW_FILTER } from './FlowsView';
 import InsightsView from './InsightsView';
 import CapacityView from './CapacityView';
 import DiagnosticsView from './DiagnosticsView';
+import ToolsView from './ToolsView';
 import DependenciesView from './DependenciesView';
 import { DiagramThumb, useDiagramImage } from './DiagramImage';
 import ExecutiveView from './ExecutiveView';
@@ -1098,6 +1100,7 @@ export default function App() {
         { id: 'dependencies', label: 'Dependências', icon: Workflow },
         { id: 'capacity', label: 'Capacidade', icon: Gauge },
         { id: 'syslogs', label: 'Syslogs', icon: Terminal },
+        { id: 'tools', label: 'Ferramentas', icon: Wrench },
       ],
     },
     {
@@ -1193,6 +1196,7 @@ export default function App() {
           >
             <LogOut className="w-3.5 h-3.5" /> Sair
           </button>
+          <p className="text-center text-[10px] text-slate-400 dark:text-slate-500">Versão {import.meta.env.VITE_APP_VERSION || 'não informada'}</p>
         </div>
       </aside>
 
@@ -2308,6 +2312,8 @@ export default function App() {
         {tab === 'dependencies' && <DependenciesView authFetch={authFetch} isAdmin={isAdmin} sites={sites} />}
 
         {tab === 'diagnostics' && <DiagnosticsView authFetch={authFetch} isAdmin={isAdmin} tab={diagnosticsTab} onTab={setDiagnosticsTab} onOpenFinding={openFinding} />}
+
+        {tab === 'tools' && <ToolsView authFetch={authFetch} isAdmin={isAdmin} />}
 
         {tab === 'capacity' && <CapacityView authFetch={authFetch} isAdmin={isAdmin} sites={sites} onUsage={showUsage} />}
 

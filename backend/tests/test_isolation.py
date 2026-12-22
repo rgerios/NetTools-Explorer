@@ -116,7 +116,7 @@ def test_each_client_sees_only_its_own_data_in_reports(clients, monkeypatch):
 def test_reader_changes_nothing(clients):
     token = clients.login("ALFA", "leitura").json()["access_token"]
     allowed = [(m, p) for m, p in routes() if m != "GET" and clients("ALFA", m, p, token).status_code != 403]
-    assert allowed == []
+    assert allowed == [("POST", "/api/tools/connect")]  # a test from the server, stores nothing of the network
 
 
 def test_diagram_image_needs_a_session(clients):

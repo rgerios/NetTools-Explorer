@@ -203,6 +203,16 @@ class DiagnosticSettings(Base):
     port_min_events: Mapped[int] = mapped_column(Integer, default=100)  # fewer errors or discards than this are ignored
 
 
+class ToolSettings(Base):
+    """Single row (id=1). Who may test and whether queries may leave the network."""
+
+    __tablename__ = "tool_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    external_lookups: Mapped[bool] = mapped_column(Boolean, default=False)
+    analysts_can_test: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class StpPortState(Base):
     __tablename__ = "stp_port_states"
 

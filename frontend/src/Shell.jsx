@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, CornerDownLeft, FileDiff, HardDrive, Moon, Network, Router, Search, Server, Shield, Sparkles, Sun, Wifi, X } from 'lucide-react';
-import { BinaryRain } from './effects';
+import { BinaryRain, reducedMotion } from './effects';
 
 const TILES = [
   { Icon: Network, left: '66%', top: '26%', size: 190, blur: 2.5, opacity: 0.85, d: 18, r: 0 },
@@ -71,7 +71,7 @@ function ChangesPanel({ changes, onSelect, onClose }) {
 }
 
 export function TopBar({ group, page, criticalCount, onAlerts, onSearch, changes, unread, changesOpen, onToggleChanges, onSelectChange, effectsOn, onToggleEffects, theme, onToggleTheme }) {
-  const effectsLabel = effectsOn ? 'Desligar efeitos de fundo e do mouse' : 'Ligar efeitos de fundo e do mouse';
+  const effectsLabel = effectsOn ? 'Desligar efeitos de fundo e do mouse' : `Ligar efeitos de fundo e do mouse${reducedMotion() ? ' (este computador pede menos animações, por isso começam desligados)' : ''}`;
   return (
     <header className="brand-topline sticky top-0 z-30 h-16 px-5 lg:px-7 flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md">
       <nav aria-label="Localização" className="mr-auto min-w-0 truncate text-sm">

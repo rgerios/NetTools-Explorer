@@ -73,6 +73,13 @@ Mapeamento automático de vizinhos **CDP/LLDP** conectando switches de acesso, d
 
 ---
 
+### Ferramentas: portas, DNS e WHOIS
+Testes sob demanda, feitos a partir do servidor (antes, a aplicação separada netool).
+- **Portas e ping**: vários destinos e portas de uma vez, com banner, TLS e validade do certificado, monitoramento contínuo, mudanças de estado e exportação CSV/JSON. Separa porta recusada (o destino respondeu) de sem resposta (firewall ou rota).
+- **DNS**: consulta no estilo dig, por tipo e por servidor, para comparar respostas.
+- **IP e WHOIS**: dono do IP, ASN, faixa, país e contato de abuso, junto com o que a aplicação já sabe do endereço.
+- WHOIS e servidores DNS públicos enviam o que foi pesquisado para fora da rede, então começam desligados até um administrador autorizar. Cada teste de portas fica registrado nos Logs da aplicação.
+
 ### Diagnóstico: riscos, spanning-tree e ping
 - **Riscos**: 29 verificações do que costuma derrubar uma rede (loop, root bridge errado, MAC oscilando, tempestade de broadcast, pontas de link diferentes, erros de porta, IP duplicado, perda de pacotes). Cada uma diz o que cobriu: "sem problema" e "sem dados" são respostas diferentes.
 - **Spanning-tree**: root de cada árvore, prioridade, portas bloqueadas, trocas de root, mudanças por hora e portas de acesso sem BPDU Guard ou PortFast. No RSTP a árvore vale para todas as VLANs. A leitura foi feita com base em saídas publicadas; a do Dell OS10 ainda precisa ser confirmada em um switch real. Uma resposta não reconhecida vai para os Logs da aplicação.
@@ -120,6 +127,7 @@ Outros comandos do instalador:
 ./deploy.sh status    # ver status dos containers
 ./deploy.sh logs      # acompanhar logs em tempo real
 ./deploy.sh restart   # reconstruir e reiniciar
+./deploy.sh rebuild   # reconstruir do zero, sem cache (use se a tela parecer antiga)
 ./deploy.sh down      # parar tudo (dados em volumes são preservados)
 ```
 

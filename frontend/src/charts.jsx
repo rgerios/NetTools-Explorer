@@ -6,7 +6,7 @@ const DAY = 86400;
 export function formatBucket(t, bucketSeconds) {
   const d = new Date(t * 1000);
   const day = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', ...(bucketSeconds < 60 && { second: '2-digit' }) });
   if (bucketSeconds >= DAY / 2) return day;
   return bucketSeconds >= 7200 ? `${day} ${time}` : time;
 }

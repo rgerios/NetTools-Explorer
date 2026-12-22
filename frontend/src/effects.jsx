@@ -1,8 +1,9 @@
-/* Pointer and background effects, adapted from the NetAnalyzer project.
-   Everything stops under prefers-reduced-motion and when the user turns effects off. */
+/* Pointer and background effects, adapted from the NetAnalyzer project. */
 import { useEffect, useRef, useState } from 'react';
 
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** The system asks for less motion (common on remote desktop and on Windows with
+    animations off). Effects then start off, but the button still turns them on. */
+export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function sizeCanvas(canvas, ctx) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -187,7 +188,7 @@ function startRain(canvas) {
   };
   resize();
   window.addEventListener('resize', resize);
-  const stop = reducedMotion() ? () => {} : animate(draw);
+  const stop = reducedMotion() && localStorage.getItem('nt_effects') !== 'forced' ? () => {} : animate(draw);
   return () => {
     stop();
     window.removeEventListener('resize', resize);
@@ -195,10 +196,12 @@ function startRain(canvas) {
 }
 
 export function useEffectsPreference() {
-  const [on, setOn] = useState(() => localStorage.getItem('nt_effects') !== 'off');
+  const [on, setOn] = useState(() => (reducedMotion() ? localStorage.getItem('nt_effects') === 'forced' : localStorage.getItem('nt_effects') !== 'off'));
   useEffect(() => {
-    localStorage.setItem('nt_effects', on ? 'on' : 'off');
+    if (reducedMotion()) localStorage.setItem('nt_effects', on ? 'forced' : 'on');
+    else localStorage.setItem('nt_effects', on ? 'on' : 'off');
     document.documentElement.classList.toggle('no-fx', !on);
+    document.documentElement.classList.toggle('fx-forced', on);
   }, [on]);
   return [on, () => setOn((v) => !v)];
 }
@@ -206,7 +209,7 @@ export function useEffectsPreference() {
 export function AmbientBackground({ enabled }) {
   const ref = useRef(null);
   useEffect(() => {
-    if (!enabled || reducedMotion()) return undefined;
+    if (!enabled) return undefined;
     const stops = [startField(ref.current), startGlow()];
     return () => stops.forEach((stop) => stop());
   }, [enabled]);

@@ -625,9 +625,9 @@ h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :root:not(.fx-forced) *,
+  :root:not(.fx-forced) *::before,
+  :root:not(.fx-forced) *::after {
     animation: none !important;
     transition: none !important;
   }

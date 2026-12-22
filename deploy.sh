@@ -12,13 +12,15 @@
 #   ./deploy.sh up         Same as above
 #   ./deploy.sh down       Stop and remove the containers (data volumes are kept)
 #   ./deploy.sh restart    Rebuild and restart the stack
+#   ./deploy.sh rebuild    Same, but builds everything from zero, ignoring the cache
+#                          of Docker (data is kept). Use it when the screen looks old.
 #   ./deploy.sh logs       Follow logs of all services
 #   ./deploy.sh status     Show container status
 #   ./deploy.sh list       List the instances
 #   -i NAME                Act on the instance of one client. Each one has its own
 #                          database, secrets, certificate and ports, in instances/NAME.
 #                          "up" creates it. Without -i, acts on the main instance.
-#   --all                  With restart or status: the main instance and all others
+#   --all                  With restart, rebuild or status: the main instance and all others
 #   -y / --yes             Skip confirmation prompts (e.g. for installing Docker)
 #
 set -euo pipefail
@@ -460,15 +462,28 @@ do_down() {
   info "Containers parados. Os volumes (banco de dados e uploads) foram preservados."
 }
 
+# Commit in use, with "+" when files were changed by hand.
+app_version() {
+  local commit
+  commit="$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null)" || return 0
+  [ -n "$(git -C "$ROOT_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] && commit="$commit+"
+  echo "$commit"
+}
+
 do_restart() {
   check_docker
   check_owner
   info "Reconstruindo e reiniciando a stack..."
   ensure_tls_cert
-  "${COMPOSE[@]}" build
+  if [ "$ACTION" = "rebuild" ]; then
+    info "Construindo do zero, sem usar o cache. Leva alguns minutos; a aplicação continua no ar até o final."
+    "${COMPOSE[@]}" build --no-cache --pull
+  else
+    "${COMPOSE[@]}" build
+  fi
   "${COMPOSE[@]}" up -d --force-recreate
   wait_for_backend || true
-  info "Stack reiniciada."
+  info "Stack reiniciada${APP_VERSION:+ na versão $APP_VERSION}. Confira a versão no rodapé do menu da aplicação."
 }
 
 do_logs() {
@@ -521,10 +536,10 @@ while [ $# -gt 0 ]; do
     -y|--yes) ASSUME_YES=true ;;
     -i|--instance) shift; INSTANCE="${1:?Informe o nome da instância}" ;;
     --all) ALL=true ;;
-    up|down|restart|logs|status|list) ACTION="$1" ;;
+    up|down|restart|rebuild|logs|status|list) ACTION="$1" ;;
     *)
       error "Argumento desconhecido: $1"
-      echo "Uso: ./deploy.sh [up|down|restart|logs|status|list] [-i instância | --all] [-y|--yes]"
+      echo "Uso: ./deploy.sh [up|down|restart|rebuild|logs|status|list] [-i instância | --all] [-y|--yes]"
       exit 1
       ;;
   esac
@@ -532,8 +547,8 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$ALL" = true ]; then
-  if [ -n "$INSTANCE" ] || { [ "$ACTION" != "restart" ] && [ "$ACTION" != "status" ]; }; then
-    error "--all vale só para restart e status, sem -i."
+  if [ -n "$INSTANCE" ] || { [ "$ACTION" != "restart" ] && [ "$ACTION" != "rebuild" ] && [ "$ACTION" != "status" ]; }; then
+    error "--all vale só para restart, rebuild e status, sem -i."
     exit 1
   fi
   do_all
@@ -541,11 +556,13 @@ if [ "$ALL" = true ]; then
 fi
 
 select_instance
+APP_VERSION="$(app_version)"
+export APP_VERSION
 
 case "$ACTION" in
   up)      do_up ;;
   down)    do_down ;;
-  restart) do_restart ;;
+  restart|rebuild) do_restart ;;
   logs)    do_logs ;;
   status)  do_status ;;
   list)    do_list ;;

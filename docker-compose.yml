@@ -77,6 +77,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-}
     container_name: ${INSTANCE_PREFIX:-nettools}_frontend
     restart: unless-stopped
     depends_on:

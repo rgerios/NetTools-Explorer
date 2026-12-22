@@ -26,3 +26,6 @@ secrets/
 
 # One folder per client: settings, certificate and first password
 instances/
+
+# Original of the Ferramentas screen, with a spreadsheet of real addresses
+/netool/
