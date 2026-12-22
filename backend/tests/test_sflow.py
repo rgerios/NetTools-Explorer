@@ -100,7 +100,7 @@ def test_aggregates_by_minute_and_scales_by_sampling_rate():
     (minute,) = agg.minutes.values()
     ((key, totals),) = minute.flows.items()
     assert key[4] == 443  # service port is the lower one
-    assert totals == [200_000, 200, 2, 100, 2, 200]
+    assert totals == [200_000, 200, 2, 100, 2, 200, 1]
     assert minute.interfaces[(AGENT, 12)].traffic["est_in_bytes"] == 200_000
 
 

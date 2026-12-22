@@ -237,6 +237,8 @@ class FlowRecord(Base):
     output_if: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     tcp_flags: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # OR of the flags seen
     syn_packets: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")  # SYN without ACK
+    # Whether the packets go to the service port, that is, from client to server.
+    to_service: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     # The same packet can be sampled at several points. counted: this row is the
     # one that adds to network totals. counted_switch: same, within its switch.
     counted: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
@@ -461,8 +463,45 @@ class CalendarException(Base):
     switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), nullable=True)
 
 
+class SecurityRule(Base):
+    """Settings of one rule of app.detection.security, which has the defaults."""
+
+    __tablename__ = "security_rules"
+
+    kind: Mapped[str] = mapped_column(String(24), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    severity: Mapped[str] = mapped_column(String(16))
+    window_minutes: Mapped[int] = mapped_column(Integer)
+    params: Mapped[dict] = mapped_column(JSON)
+    state: Mapped[dict] = mapped_column(JSON)  # written by the engine
+
+
+class SecurityException(Base):
+    """Traffic from or to this address is ignored by the rules."""
+
+    __tablename__ = "security_exceptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cidr: Mapped[str] = mapped_column(String(50))
+    name: Mapped[str] = mapped_column(String(120))
+    rules: Mapped[list] = mapped_column(JSON, default=list)  # empty = all
+
+
+class AdminPair(Base):
+    """Administrative access seen between two internal hosts."""
+
+    __tablename__ = "admin_pairs"
+
+    src_ip: Mapped[str] = mapped_column(String(45), primary_key=True)
+    dst_ip: Mapped[str] = mapped_column(String(45), primary_key=True)
+    port: Mapped[int] = mapped_column(Integer, primary_key=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class Alert(Base):
-    """One incident. The same traffic crossing several links is one alert."""
+    """One incident: a link above its usual traffic, which may cross several
+    links, or a security rule matched by a host."""
 
     __tablename__ = "alerts"
 
@@ -470,6 +509,9 @@ class Alert(Base):
     severity: Mapped[str] = mapped_column(String(16))  # warning | critical
     started_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(24), default="traffic", server_default="traffic")  # traffic | SecurityRule.kind
+    subject: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)  # host of a security alert
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     # anomaly: left out of the learning. expected: learned as normal.
     verdict: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     hypothesis: Mapped[str] = mapped_column(Text, default="")

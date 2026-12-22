@@ -287,8 +287,8 @@ def _add_flows(db: Session, rng: random.Random, by_name: dict[str, Switch], now:
         ts = (now - timedelta(minutes=minute + 5)).replace(second=0, microsecond=0)
         for port in rng.sample(range(1, 1024), 3):
             rows.append(dict(bucket=ts, switch_id=scanner_sw.id, agent_ip=scanner_sw.ip_address, src_ip=scanner_ip,
-                             dst_ip=f"10.0.0.{rng.randint(2, 60)}", protocol=6, service_port=port, vlan=10, src_mac=scanner_mac,
-                             dst_mac=None, input_if=None, output_if=None, bytes=60 * 2048, packets=2048, samples=1, sampling_rate=2048))
+                             dst_ip="10.0.0.30", protocol=6, service_port=port, vlan=10, src_mac=scanner_mac,
+                             dst_mac=None, input_if=None, output_if=None, bytes=60 * 2048, packets=2048, samples=1, sampling_rate=2048, syn_packets=2048, tcp_flags=2, to_service=True))
     db.bulk_insert_mappings(FlowRecord, rows)
 
 

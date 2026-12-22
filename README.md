@@ -39,6 +39,9 @@ Aprende o volume normal de cada link por dia da semana e hora (mediana e MAD) e 
 ### Quem está usando o link
 Em **Monitoramento > Tráfego**, arraste sobre um pico e clique em **Ver quem usou**. O recorte por período, link, localidade, VLAN, aplicação e host fica ativo enquanto você navega, e cada número é comparado com o dia ou a semana anterior. Os nomes vêm das redes cadastradas, dos vizinhos LLDP/CDP e do DNS reverso (por padrão, só de IPs internos). Regras de aplicação por porta e servidores DNS ficam em **Sistema > Coleta sFlow**.
 
+### Detecções de segurança
+Sete regras procuram varredura de rede e de portas, possível DDoS, SYN flood, exfiltração, movimento lateral e DNS não autorizado. São indícios a investigar: a aplicação nunca bloqueia nada, e varreduras lentas podem escapar da amostragem. Limiares, janelas, severidade e exceções ficam em **Monitoramento > Alertas > Configuração**. A regra de DNS só funciona depois que os servidores autorizados são informados.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 

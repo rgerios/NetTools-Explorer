@@ -64,7 +64,7 @@ class InterfaceMinute:
 
 @dataclass
 class Minute:
-    # key -> [bytes, packets, samples, rate, tcp flags, syn packets]
+    # key -> [bytes, packets, samples, rate, tcp flags, syn packets, to service]
     flows: dict[tuple, list[int]] = field(default_factory=dict)
     exporters: dict[str, ExporterMinute] = field(default_factory=dict)
     interfaces: dict[tuple[str, int], InterfaceMinute] = field(default_factory=lambda: defaultdict(InterfaceMinute))
@@ -167,7 +167,7 @@ class FlowAggregator:
         )
         if key not in minute.flows and len(minute.flows) >= MAX_KEYS_PER_MINUTE:
             key = (agent, OTHER, OTHER, *[None] * 7, counted, counted_switch)
-        totals = minute.flows.setdefault(key, [0, 0, 0, 0, 0, 0])
+        totals = minute.flows.setdefault(key, [0, 0, 0, 0, 0, 0, 0])
         totals[0] += size
         totals[1] += sample.sampling_rate
         totals[2] += 1
@@ -175,6 +175,8 @@ class FlowAggregator:
         totals[4] |= sample.tcp_flags
         if sample.tcp_flags & (SYN | ACK) == SYN:
             totals[5] += sample.sampling_rate
+        if sample.dst_port is not None and sample.dst_port == service_port(sample):
+            totals[6] = 1
 
     def _add_counters(self, agent: str, uptime_ms: int, reading: CounterSample, now: float) -> None:
         key = (agent, reading.if_index)
@@ -348,7 +350,7 @@ class FlowAggregator:
 
     def _flow_rows(self, stamp: datetime, flows: dict[tuple, list[int]]) -> list[dict]:
         rows = []
-        for key, (size, packets, samples, rate, flags, syn) in flows.items():
+        for key, (size, packets, samples, rate, flags, syn, to_service) in flows.items():
             agent, src, dst, proto, port, vlan, smac, dmac, in_if, out_if, counted, counted_switch = key
             rows.append(
                 {
@@ -370,6 +372,7 @@ class FlowAggregator:
                     "sampling_rate": rate,
                     "tcp_flags": flags or None,
                     "syn_packets": syn,
+                    "to_service": bool(to_service) if port is not None else None,
                     "counted": counted,
                     "counted_switch": counted_switch,
                 }

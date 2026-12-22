@@ -309,22 +309,6 @@ export default function FlowsView({ authFetch, switches, sites, filter, onFilter
             <StatPill label="Amostras recebidas" value={compact(totals.samples)} glow="var(--viz-5)" note={totals.samples > 0 && `Cada amostra representa cerca de ${formatNumber(totals.packets / totals.samples, 0)} pacotes`} />
           </div>
 
-          {data.suspects.length > 0 && !filtered && (
-            <section className={`${CARD} p-4 border-amber-300 dark:border-amber-500/40`} style={{ '--glow': 'var(--viz-warning)' }}>
-              <h3 className="text-[13px] font-semibold">Comportamento de varredura nas últimas 24h</h3>
-              <ul className="mt-2 space-y-1 text-xs">
-                {data.suspects.map((s) => (
-                  <li key={s.ip}>
-                    <IpButton ip={s.ip} onSelect={pickIp} />{' '}
-                    <span className="text-slate-600 dark:text-slate-300">
-                      {s.kind === 'ports' ? `acessou ${s.count} serviços diferentes` : `contatou ${s.count} hosts na porta ${s.port}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
           <Panel
             title="Vazão por aplicação"
             hint="Média em Mbit/s em cada intervalo, estimada pela taxa de amostragem"

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AlertOctagon, AlertTriangle, BellRing, ChevronDown, GraduationCap, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, BellRing, ChevronDown, GraduationCap, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import LinkChart from './LinkChart';
+import SecurityRules, { SAMPLING_NOTE } from './SecurityRules';
 import { RankBars, formatNumber } from './charts';
 import { BTN, CARD, PageHeader, Panel, Segmented } from './ui';
 
@@ -140,6 +141,79 @@ function AlertCard({ alert, expanded, onToggle, onUsage, onJudge, authFetch, isA
               ))}
             </div>
           )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SecurityCard({ alert, expanded, onToggle, onUsage, onJudge, onExcept, isAdmin }) {
+  const critical = alert.severity === 'critical';
+  const { facts, lists, samples } = alert.evidence;
+  const usage = (ip) => onUsage({ ip, start: Date.parse(`${alert.started_at}Z`) / 1000, end: (alert.ended_at ? Date.parse(`${alert.ended_at}Z`) + 60000 : Date.now()) / 1000 });
+  return (
+    <section className={`${CARD} p-5`} style={{ '--glow': critical ? 'var(--viz-critical)' : 'var(--viz-warning)' }}>
+      <button onClick={onToggle} aria-expanded={expanded} className="w-full text-left flex items-start gap-3">
+        <ShieldAlert className={`w-5 h-5 mt-0.5 shrink-0 ${critical ? 'text-rose-500' : 'text-amber-500'}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">
+            {alert.title}: {alert.subject_name && `${alert.subject_name} `}<span className="font-mono">{alert.subject}</span>
+          </span>
+          <span className="block mt-1 text-xs text-slate-600 dark:text-slate-300">{alert.hypothesis}</span>
+          <span className="block mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            {critical ? 'Crítico' : 'Atenção'}, indício a investigar. Início {when(alert.started_at)}
+            {alert.ended_at ? `, fim ${when(alert.ended_at)}` : `, há ${duration(alert.started_at, new Date().toISOString().slice(0, -1))}`}
+            {alert.verdict && (alert.verdict === 'anomaly' ? ', confirmado' : ', marcado como falso positivo')}
+          </span>
+        </span>
+        <ChevronDown className={`w-4 h-4 mt-1 shrink-0 text-slate-400 transition ${expanded ? 'rotate-180' : ''}`} />
+      </button>
+      {expanded && (
+        <div className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-700/60 space-y-5">
+          <dl className="flex flex-wrap gap-x-10 gap-y-3">
+            {facts.map((f) => (
+              <div key={f.label}>
+                <dt className="text-[11px] text-slate-500 dark:text-slate-400">{f.label}</dt>
+                <dd className="text-lg font-bold tabular-nums">{f.text}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-5">
+            {lists.map((l, n) => {
+              const hosts = l.rows.some((r) => r.ip);
+              return (
+                <div key={l.title}>
+                  <h4 className="eyebrow mb-3">{l.title}</h4>
+                  <RankBars
+                    color={n ? 'var(--viz-4)' : 'var(--viz-1)'}
+                    items={l.rows.map((r, i) => ({
+                      key: hosts ? `${r.ip}#${i}` : `${r.label}#${i}`,
+                      label: r.ip ? <>{r.name && `${r.name} `}<span className="font-mono font-normal">{r.ip}</span></> : r.label,
+                      value: r.value,
+                      text: r.text,
+                    }))}
+                    onSelect={hosts ? (key) => usage(key.split('#')[0]) : undefined}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Baseado em {formatNumber(samples, 0)} {samples === 1 ? 'amostra' : 'amostras'}. {SAMPLING_NOTE}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={() => usage(alert.subject)} className={BTN.secondary}>Ver tráfego do host</button>
+            {isAdmin && (
+              <>
+                {[['anomaly', 'Confirmar ataque'], ['expected', 'Falso positivo']].map(([value, label]) => (
+                  <button key={value} aria-pressed={alert.verdict === value} onClick={() => onJudge(alert, alert.verdict === value ? null : value)} className={alert.verdict === value ? BTN.primary : BTN.ghost}>
+                    {label}
+                  </button>
+                ))}
+                <button onClick={() => onExcept({ cidr: alert.subject, name: alert.subject_name || '', rule: alert.kind })} className={BTN.ghost}>Criar exceção</button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </section>
@@ -290,7 +364,9 @@ function Learning({ learning }) {
 }
 
 export default function AlertsView({ authFetch, isAdmin, switches, onUsage }) {
-  const [status, setStatus] = useState('open');
+  const [status, setStatus] = useState('open'); // open | closed | config
+  const [group, setGroup] = useState('');
+  const [draft, setDraft] = useState(null);
   const [data, setData] = useState(null);
   const [expanded, setExpanded] = useState(null);
   const [error, setError] = useState('');
@@ -306,49 +382,70 @@ export default function AlertsView({ authFetch, isAdmin, switches, onUsage }) {
     }
     return res.status === 204 ? null : res.json();
   };
-  const load = () => request(`?status=${status}`).then((d) => { setData({ ...d, status }); setError(''); }).catch((e) => setError(e.message));
+  const load = () => request(`?status=${status === 'closed' ? 'closed' : 'open'}${group && `&group=${group}`}`).then((d) => { setData({ ...d, view: status + group }); setError(''); }).catch((e) => setError(e.message));
 
   useEffect(() => {
     load();
     const timer = setInterval(load, 30000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [status, group]);
 
   const judge = (alert, verdict) => request(`/${alert.id}`, { method: 'PATCH', body: { verdict } }).then(load).catch((e) => setError(e.message));
-  const alerts = data?.status === status ? data.alerts : null;
+  const alerts = data?.view === status + group ? data.alerts : null;
+  const except = (values) => {
+    setDraft(values);
+    setStatus('config');
+  };
 
   return (
     <div className="space-y-5 animate-view">
-      <PageHeader icon={BellRing} title="Alertas" subtitle="Links com tráfego acima do normal para o dia e a hora">
-        <Segmented options={[{ value: 'open', label: `Abertos${data ? ` ${data.open_count}` : ''}` }, { value: 'closed', label: 'Encerrados' }]} value={status} onChange={setStatus} />
+      <PageHeader icon={BellRing} title="Alertas" subtitle="Links acima do normal e indícios de ataque no tráfego">
+        {status !== 'config' && <Segmented options={[{ value: '', label: 'Todos' }, { value: 'traffic', label: 'Links' }, { value: 'security', label: 'Segurança' }]} value={group} onChange={setGroup} />}
+        <Segmented
+          options={[{ value: 'open', label: `Abertos${data ? ` ${data.open_count}` : ''}` }, { value: 'closed', label: 'Encerrados' }, { value: 'config', label: 'Configuração' }]}
+          value={status}
+          onChange={(v) => {
+            setDraft(null);
+            setStatus(v);
+          }}
+        />
       </PageHeader>
       {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
-      {data && !data.enabled && <p className="text-xs text-amber-700 dark:text-amber-400">A detecção está desativada nos ajustes abaixo.</p>}
-      {data && <Learning learning={data.learning} />}
-      {!alerts ? (
+      {data && !data.enabled && <p className="text-xs text-amber-700 dark:text-amber-400">A detecção de tráfego anormal nos links está desativada na configuração.</p>}
+      {data && group !== 'security' && status !== 'closed' && <Learning learning={data.learning} />}
+      {status === 'config' ? (
+        <>
+          <SecurityRules request={request} isAdmin={isAdmin} draft={draft} />
+          <Calendar request={request} switches={switches} isAdmin={isAdmin} />
+          <Settings request={request} isAdmin={isAdmin} onSaved={load} />
+        </>
+      ) : !alerts ? (
         <div className={`${CARD} h-28 animate-pulse`} />
       ) : alerts.length === 0 ? (
         <div className={`${CARD} p-6 flex items-center gap-3 text-sm`}>
           <ShieldCheck className="w-5 h-5 text-emerald-500" />
-          {status === 'open' ? 'Nenhum link acima do normal agora.' : 'Nenhum alerta encerrado ainda.'}
+          {status === 'open' ? 'Nenhum alerta aberto agora.' : 'Nenhum alerta encerrado ainda.'}
         </div>
       ) : (
-        alerts.map((a, i) => (
-          <AlertCard
-            key={a.id}
-            alert={a}
-            expanded={expanded == null ? i === 0 && status === 'open' : expanded === a.id}
-            onToggle={() => setExpanded((expanded == null ? i === 0 && status === 'open' : expanded === a.id) ? 0 : a.id)}
-            onUsage={onUsage}
-            onJudge={judge}
-            authFetch={authFetch}
-            isAdmin={isAdmin}
-          />
-        ))
+        alerts.map((a, i) => {
+          const open = expanded == null ? i === 0 && status === 'open' : expanded === a.id;
+          const Card = a.kind === 'traffic' ? AlertCard : SecurityCard;
+          return (
+            <Card
+              key={a.id}
+              alert={a}
+              expanded={open}
+              onToggle={() => setExpanded(open ? 0 : a.id)}
+              onUsage={onUsage}
+              onJudge={judge}
+              onExcept={except}
+              authFetch={authFetch}
+              isAdmin={isAdmin}
+            />
+          );
+        })
       )}
-      <Calendar request={request} switches={switches} isAdmin={isAdmin} />
-      <Settings request={request} isAdmin={isAdmin} onSaved={load} />
     </div>
   );
 }

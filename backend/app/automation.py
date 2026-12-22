@@ -11,6 +11,7 @@ from app.collectors.switch_collector import collect_switch_data
 from app.database import SessionLocal
 from app.demo_data import is_demo_address
 from app.detection.anomaly import run_detection
+from app.detection.security import run_security
 from app.flows.inventory import sync_interfaces
 from app.flows.names import resolve_hosts
 from app.flows.rollup import run_rollups
@@ -209,6 +210,7 @@ async def rollup_loop() -> None:
     async def step():
         await asyncio.to_thread(run_rollups)
         await asyncio.to_thread(run_detection)
+        await asyncio.to_thread(run_security)
         await asyncio.sleep(ROLLUP_SECONDS)
 
     await _repeat("flow_rollup", step)

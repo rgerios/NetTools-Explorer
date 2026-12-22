@@ -12,16 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.analytics.environment import _bucket_col, _bucket_range, bucket_seconds_for
 from app.flows.inventory import NetworkNames, norm_mac
-from app.flows.monitoring import sflow_findings
 from app.flows.names import AppNames, host_names
 from app.models import AutomationSettings, FlowRecord, FlowRollup, InterfaceTraffic, MacEntry, SflowInterface, Site, Switch, SwitchPort
 
-WEB_PORTS = {53, 80, 123, 443, 8080, 8443}
 TOP = 10
 RADAR_HOSTS = 45
 TIMELINE_SERIES = 5
-SCAN_PORTS = 25
-SWEEP_HOSTS = 40
 # Longer periods read the hourly aggregates.
 MAX_RAW_HOURS = 168
 
@@ -182,51 +178,6 @@ def _measured(db: Session, period: Period, scope: Scope) -> Optional[int]:
         .scalar()
     )
     return int(total) if total is not None else None
-
-
-def scan_suspects(db: Session, since: datetime, until: datetime) -> list[dict[str, Any]]:
-    """Hosts reaching many services (port scan) or many hosts on one service
-    (sweep). Sampling hides small scans, so this only catches loud ones."""
-    base = (FlowRecord.bucket >= since, FlowRecord.bucket < until, FlowRecord.protocol.in_((6, 17)))
-    ports = (
-        db.query(FlowRecord.src_ip, func.count(distinct(FlowRecord.service_port)))
-        .filter(*base)
-        .group_by(FlowRecord.src_ip)
-        .having(func.count(distinct(FlowRecord.service_port)) >= SCAN_PORTS)
-        .all()
-    )
-    sweeps = (
-        db.query(FlowRecord.src_ip, FlowRecord.service_port, func.count(distinct(FlowRecord.dst_ip)))
-        .filter(*base, FlowRecord.service_port.notin_(WEB_PORTS))
-        .group_by(FlowRecord.src_ip, FlowRecord.service_port)
-        .having(func.count(distinct(FlowRecord.dst_ip)) >= SWEEP_HOSTS)
-        .all()
-    )
-    found = [{"ip": ip, "kind": "ports", "count": n, "port": None} for ip, n in ports]
-    found += [{"ip": ip, "kind": "hosts", "count": n, "port": port} for ip, port, n in sweeps if ip not in {f["ip"] for f in found}]
-    return [f for f in found if f["ip"] != "outros"]
-
-
-def flow_findings(db: Session, now: datetime) -> list[dict[str, Any]]:
-    findings = sflow_findings(db, now)
-    for s in scan_suspects(db, now - timedelta(hours=1), now):
-        if s["kind"] == "ports":
-            title = f"Possível varredura de portas a partir de {s['ip']}"
-            detail = f"Acessou {s['count']} serviços diferentes na última hora."
-        else:
-            title = f"Possível varredura de rede a partir de {s['ip']}"
-            detail = f"Contatou {s['count']} hosts em {AppNames(db).label(6, s['port'])} na última hora."
-        findings.append(
-            {
-                "severity": "warning",
-                "category": "flow-scan",
-                "title": title,
-                "detail": detail,
-                "action": "Confirme se é um scanner autorizado ou inventário; se não for, isole a porta do host.",
-                "ip": s["ip"],
-            }
-        )
-    return findings
 
 
 def _mac_of(q, flow, ip: str) -> Optional[str]:
@@ -433,7 +384,6 @@ def build_flow_overview(
             }
             for agent, sid, last_seen, rate, b in exporters
         ],
-        "suspects": [] if start else scan_suspects(db, max(since, now - timedelta(hours=24)), now),
         "aggregated": flow is FlowRollup,
         "network": networks.find(scope.ip) if scope.ip else None,
         "location": where(scope.ip, _mac_of(q, flow, scope.ip)) if scope.ip else None,

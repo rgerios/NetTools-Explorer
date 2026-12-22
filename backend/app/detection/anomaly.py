@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.detection.baseline import METRICS, WINDOW, enough_days, get_settings, learned, limit_of, refresh_baselines, slot_of
 from app.detection.evidence import collect, fingerprint, hypothesis
+from app.detection.security import RULES
 from app.models import (
     Alert,
     AlertLink,
@@ -128,7 +129,7 @@ def _update_open(db: Session, w: _Window) -> set[int]:
         else:
             busy.add(link.interface_id)
     db.flush()
-    for alert in db.query(Alert).filter(Alert.ended_at.is_(None)):
+    for alert in db.query(Alert).filter(Alert.kind == "traffic", Alert.ended_at.is_(None)):
         active = [k for k in alert.links if k.ended_at is None]
         for k in alert.links:
             if _severity(k, k.interface, w.s) == "critical":
@@ -169,7 +170,7 @@ def _open_new(db: Session, w: _Window, busy: set[int]) -> None:
         severity = _severity(link, interface, w.s)
         alert = None
         if mark:
-            for a in db.query(Alert).filter(Alert.ended_at.is_(None), Alert.started_at >= link.started_at - SAME_INCIDENT):
+            for a in db.query(Alert).filter(Alert.kind == "traffic", Alert.ended_at.is_(None), Alert.started_at >= link.started_at - SAME_INCIDENT):
                 if a.evidence.get("fingerprint") == mark:
                     alert = a
         if alert is None:
@@ -240,6 +241,10 @@ def alert_out(alert: Alert, switches: dict[str, Any], detail: bool = False) -> d
     ]
     out = {
         "id": alert.id,
+        "kind": alert.kind,
+        "title": RULES[alert.kind].title if alert.kind in RULES else None,
+        "subject": alert.subject,
+        "subject_name": alert.evidence.get("subject_name"),
         "severity": alert.severity,
         "started_at": alert.started_at,
         "ended_at": alert.ended_at,
@@ -257,6 +262,20 @@ def alert_findings(db: Session) -> list[dict[str, Any]]:
     out = []
     # Traffic already accepted as normal is not a problem to act on.
     for a in db.query(Alert).filter(Alert.ended_at.is_(None), or_(Alert.verdict.is_(None), Alert.verdict != "expected")).order_by(Alert.started_at):
+        if a.kind != "traffic":
+            host = a.evidence.get("subject_name")
+            out.append(
+                {
+                    "severity": a.severity,
+                    "category": "security",
+                    "title": f"{RULES[a.kind].title if a.kind in RULES else 'Indício de ataque'}: {f'{host} ({a.subject})' if host else a.subject}",
+                    "detail": a.hypothesis,
+                    "action": "É um indício a investigar. Se for esperado, crie uma exceção na tela Alertas.",
+                    "switch_id": None,
+                    "tab": "alerts",
+                }
+            )
+            continue
         if not a.links:
             continue
         k = alert_out(a, switches)["links"][0]
