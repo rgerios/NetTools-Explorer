@@ -34,6 +34,7 @@ class NetworkIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     site_id: Optional[int] = None
     critical: bool = False
+    vlan: Optional[int] = Field(default=None, ge=1, le=4094)
 
     @field_validator("cidr")
     @classmethod
@@ -119,7 +120,7 @@ def series(interface_id: int, hours: int = Query(24, ge=1, le=2160), db: Session
 
 
 def _network_out(n: KnownNetwork) -> dict:
-    return {"id": n.id, "cidr": n.cidr, "name": n.name, "site_id": n.site_id, "critical": n.critical}
+    return {"id": n.id, "cidr": n.cidr, "name": n.name, "site_id": n.site_id, "critical": n.critical, "vlan": n.vlan}
 
 
 def _save_network(db: Session, row: KnownNetwork, payload: NetworkIn) -> dict:

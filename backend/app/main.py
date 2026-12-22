@@ -14,7 +14,7 @@ from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import SessionLocal
 from app.models import AutomationSettings, Site, User
-from app.routers import alerts, auth, automation, capacity, firewalls, flows, insights, logs, manual_topology, sflow, sites, switches, syslogs, users
+from app.routers import alerts, auth, automation, capacity, dependencies, firewalls, flows, insights, logs, manual_topology, sflow, sites, switches, syslogs, users
 from app.schema import prepare_database
 from app.syslog.server import start_syslog_servers
 
@@ -101,6 +101,7 @@ os.makedirs("uploads/topology", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 app.include_router(auth.router)
+app.include_router(dependencies.router)
 app.include_router(sites.router)
 app.include_router(switches.router)
 app.include_router(insights.router)

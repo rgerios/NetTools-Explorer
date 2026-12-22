@@ -439,6 +439,60 @@ class KnownNetwork(Base):
     name: Mapped[str] = mapped_column(String(120))
     site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
     critical: Mapped[bool] = mapped_column(Boolean, default=False)
+    vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # when it cannot be learned from a port
+
+
+class DependencyDay(Base):
+    """A client that used a service of a server on a local day."""
+
+    __tablename__ = "dependency_days"
+    __table_args__ = (Index("ix_dependency_days_client", "client", "day"), Index("ix_dependency_days_server", "server", "day"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    # An address, or "internet" for public ones without detail.
+    client: Mapped[str] = mapped_column(String(45))
+    server: Mapped[str] = mapped_column(String(45))
+    protocol: Mapped[int] = mapped_column(Integer)
+    service_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # None: nobody knows who started it
+    bytes: Mapped[int] = mapped_column(BigInteger)
+    packets: Mapped[int] = mapped_column(BigInteger)
+    samples: Mapped[int] = mapped_column(BigInteger)
+    rate: Mapped[int] = mapped_column(Integer)
+    attempt: Mapped[bool] = mapped_column(Boolean)  # the service never answered
+    client_vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    server_vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    client_mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    server_mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime)
+    last_seen: Mapped[datetime] = mapped_column(DateTime)
+
+
+class DependencySettings(Base):
+    """Single row (id=1)."""
+
+    __tablename__ = "dependency_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rare_samples: Mapped[int] = mapped_column(Integer, default=3)  # in the period, up to this many is rare
+    internet_detail: Mapped[int] = mapped_column(Integer, default=20)  # public addresses kept per client and day
+
+
+class PolicyRule(Base):
+    """Traffic the user expects or forbids. src and dst: any, internet, aws,
+    site:ID, vlan:N or net:CIDR."""
+
+    __tablename__ = "policy_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(120))
+    action: Mapped[str] = mapped_column(String(8))  # allow | deny
+    src: Mapped[str] = mapped_column(String(60))
+    dst: Mapped[str] = mapped_column(String(60))
+    protocol: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    port_from: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    port_to: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
 
 class AppRule(Base):
@@ -672,6 +726,7 @@ class AutomationSettings(Base):
     firewall_retention_days: Mapped[int] = mapped_column(Integer, default=30)
     flow_5m_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     flow_1h_retention_days: Mapped[int] = mapped_column(Integer, default=395)
+    dependency_retention_days: Mapped[int] = mapped_column(Integer, default=180)
     sflow_silent_minutes: Mapped[int] = mapped_column(Integer, default=10)
 
     collect_requested: Mapped[bool] = mapped_column(Boolean, default=False)

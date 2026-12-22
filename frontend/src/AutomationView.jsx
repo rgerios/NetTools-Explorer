@@ -25,6 +25,7 @@ const DATASETS = [
   ['syslog_retention_days', 'Syslogs', 'Mensagens recebidas dos equipamentos'],
   ['flow_retention_days', 'Tráfego (sFlow)', 'Conversas e uso das interfaces, minuto a minuto'],
   ['firewall_retention_days', 'Logs de firewall', 'Conexões registradas, somadas por minuto'],
+  ['dependency_retention_days', 'Dependências', 'Quem usa qual serviço, um resumo por dia'],
   ['flow_5m_retention_days', 'Tráfego a cada 5 minutos', 'Resumo das maiores conversas e uso das interfaces'],
   ['flow_1h_retention_days', 'Tráfego por hora', 'Resumo para períodos longos e comparações'],
   ['app_log_retention_days', 'Logs da aplicação', 'Falhas de coleta e avisos internos'],

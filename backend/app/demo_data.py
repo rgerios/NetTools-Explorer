@@ -280,13 +280,24 @@ def _add_flows(db: Session, rng: random.Random, by_name: dict[str, Switch], now:
                 b = int(volume * load * rng.uniform(0.4, 1.6))
                 for src, dst, smac, amount in ((ip, server, mac, b // 8), (server, ip, None, b)):
                     rows.append(dict(bucket=ts, switch_id=sw.id, agent_ip=sw.ip_address, src_ip=src, dst_ip=dst,
-                                     protocol=proto, service_port=port, vlan=vlan, src_mac=smac, dst_mac=None if smac else mac,
+                                     protocol=proto, service_port=port, vlan=vlan, src_mac=smac, dst_mac=None if smac else mac, to_service=bool(smac),
                                      input_if=3 if smac else 1, output_if=1 if smac else 3, bytes=amount, packets=max(1, amount // 900), samples=max(1, amount // 900 // 2048),
                                      sampling_rate=2048))
         if 1 <= local_hour <= 3:  # nightly PACS backup
             rows.append(dict(bucket=ts, switch_id=by_name["SW-HOSP-DIST-01"].id, agent_ip=by_name["SW-HOSP-DIST-01"].ip_address,
-                             src_ip="10.0.0.20", dst_ip="10.0.0.50", protocol=6, service_port=445, vlan=30, src_mac=None, dst_mac=None,
+                             src_ip="10.0.0.20", dst_ip="10.0.0.50", protocol=6, service_port=445, vlan=30, src_mac=None, dst_mac=None, to_service=True,
                              input_if=None, output_if=None, bytes=int(6e9 * rng.uniform(0.8, 1.2)), packets=4_000_000, samples=2000, sampling_rate=2048))
+    # Two weeks of history, and one conversation that only started now.
+    for ago in range(3, 16):
+        day = now - timedelta(days=ago, minutes=5)
+        for sw, ip, mac, vlan in hosts:
+            for server, proto, port, volume, _ in _SERVICES:
+                rows.append(dict(bucket=day, switch_id=sw.id, agent_ip=sw.ip_address, src_ip=server, dst_ip=ip, protocol=proto, service_port=port, vlan=vlan,
+                                 src_mac=None, dst_mac=mac, to_service=False, input_if=1, output_if=3, bytes=int(volume * 20), packets=int(volume // 45),
+                                 samples=max(1, int(volume // 45 // 2048)), sampling_rate=2048))
+    sw, ip, mac, vlan = hosts[-1]
+    rows.append(dict(bucket=now - timedelta(hours=5), switch_id=sw.id, agent_ip=sw.ip_address, src_ip=ip, dst_ip="10.0.0.50", protocol=6, service_port=3389, vlan=vlan,
+                     src_mac=mac, dst_mac=None, to_service=True, tcp_flags=24, input_if=3, output_if=1, bytes=4_000_000, packets=4096, samples=2, sampling_rate=2048))
     scanner_sw, scanner_ip, scanner_mac, _ = hosts[min(5, len(hosts) - 1)]
     for minute in range(40):
         ts = (now - timedelta(minutes=minute + 5)).replace(second=0, microsecond=0)
@@ -366,7 +377,7 @@ def _add_sflow_health(db: Session, rng: random.Random, by_name: dict[str, Switch
                 if p.is_uplink and sw.name == "SW-HOSP-ACC-01" and step < 9:
                     inside = int(9e8 * rng.uniform(0.95, 1) * 60 / 8)
                     db.add(FlowRecord(bucket=ts, switch_id=sw.id, agent_ip=sw.ip_address, src_ip="10.0.0.20", dst_ip="10.10.3.12", protocol=6,
-                                      service_port=445, vlan=10, input_if=index, output_if=4, bytes=int(inside * 0.9), packets=inside // 1000,
+                                      service_port=445, vlan=10, to_service=False, input_if=index, output_if=4, bytes=int(inside * 0.9), packets=inside // 1000,
                                       samples=inside // 1000 // 2048, sampling_rate=2048, counted=False))
                 samples = max(20, inside // 900 // 2048)
                 estimate = int(inside * rng.gauss(1, 0.1) * (0.5 if wrong else 1))
@@ -382,7 +393,7 @@ def _add_sflow_health(db: Session, rng: random.Random, by_name: dict[str, Switch
     db.query(DetectionSettings).update({"baseline_at": None, "evaluated_until": None})
     for cidr, name, critical in (("10.0.0.0/24", "Servidores", False), ("10.0.0.20/32", "PACS", True)):
         if not db.query(KnownNetwork.id).filter(KnownNetwork.cidr == cidr).first():
-            db.add(KnownNetwork(cidr=cidr, name=name, critical=critical, site_id=by_name["SW-HOSP-CORE-01"].site_id))
+            db.add(KnownNetwork(cidr=cidr, name=name, critical=critical, site_id=by_name["SW-HOSP-CORE-01"].site_id, vlan=None if cidr.endswith("/32") else 30))
 
 
 def seed_demo(db: Session) -> None:

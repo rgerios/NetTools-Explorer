@@ -16,7 +16,7 @@ const HEAD = 'pb-2 pr-3 font-medium';
 
 const when = (value) => (value ? new Date(`${value}Z`).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
 const int = (v) => formatNumber(v, 0);
-const EMPTY = { cidr: '', name: '', site_id: '', critical: false };
+const EMPTY = { cidr: '', name: '', site_id: '', critical: false, vlan: '' };
 
 function rate(bps) {
   if (bps == null) return '–';
@@ -257,7 +257,7 @@ function Networks({ request, isAdmin, sites }) {
   const save = async (e) => {
     e.preventDefault();
     const { id, ...fields } = form;
-    const body = { ...fields, site_id: fields.site_id ? Number(fields.site_id) : null };
+    const body = { ...fields, site_id: fields.site_id ? Number(fields.site_id) : null, vlan: fields.vlan ? Number(fields.vlan) : null };
     if (await run(id ? `/networks/${id}` : '/networks', { method: id ? 'PUT' : 'POST', body })) setForm(EMPTY);
   };
 
@@ -271,6 +271,7 @@ function Networks({ request, isAdmin, sites }) {
             <option value="">Sem localidade</option>
             {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
+          <input type="number" min="1" max="4094" value={form.vlan} onChange={(e) => setForm({ ...form, vlan: e.target.value })} placeholder="VLAN" title="Opcional. Usada em Dependências quando a rede fica em um switch sem sFlow" aria-label="VLAN da rede" className={`${INPUT} w-24`} />
           <label className="flex items-center gap-1.5 text-xs">
             <input type="checkbox" checked={form.critical} onChange={(e) => setForm({ ...form, critical: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
             Crítico
@@ -289,10 +290,11 @@ function Networks({ request, isAdmin, sites }) {
               <span className="font-semibold">{n.name}</span>
               <span className="font-mono text-slate-500 dark:text-slate-400">{n.cidr}</span>
               {n.site_id && <span className="text-slate-500 dark:text-slate-400">{sites.find((s) => s.id === n.site_id)?.name}</span>}
+              {n.vlan && <span className="text-slate-500 dark:text-slate-400">VLAN {n.vlan}</span>}
               {n.critical && <State icon={Star} tone="warn">Crítico</State>}
               {isAdmin && (
                 <span className="ml-auto flex gap-1">
-                  <button onClick={() => setForm({ ...n, site_id: n.site_id || '' })} aria-label={`Editar ${n.name}`} className="p-1.5 text-slate-400 hover:text-emerald-600"><Pencil className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setForm({ ...n, site_id: n.site_id || '', vlan: n.vlan || '' })} aria-label={`Editar ${n.name}`} className="p-1.5 text-slate-400 hover:text-emerald-600"><Pencil className="w-3.5 h-3.5" /></button>
                   <button
                     onClick={() => window.confirm(`Remover ${n.name}?`) && run(`/networks/${n.id}`, { method: 'DELETE' })}
                     aria-label={`Remover ${n.name}`}

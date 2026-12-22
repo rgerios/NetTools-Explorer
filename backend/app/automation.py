@@ -12,6 +12,7 @@ from app.capacity.days import run_days
 from app.collectors.switch_collector import collect_switch_data
 from app.database import SessionLocal
 from app.demo_data import is_demo_address
+from app.dependencies.days import run_dependencies
 from app.detection.anomaly import run_detection
 from app.detection.security import run_security
 from app.flows.inventory import sync_interfaces
@@ -20,6 +21,7 @@ from app.flows.rollup import run_rollups
 from app.models import (
     AppLog,
     AutomationSettings,
+    DependencyDay,
     FirewallLog,
     FlowRecord,
     FlowRollup,
@@ -51,6 +53,7 @@ RETENTION = {
     "app_log_retention_days": [(AppLog.created_at, None)],
     "flow_retention_days": [(FlowRecord.bucket, None), (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 60)],
     "firewall_retention_days": [(FirewallLog.bucket, None)],
+    "dependency_retention_days": [(DependencyDay.day, None)],
     "flow_5m_retention_days": [
         (FlowRollup.bucket, FlowRollup.resolution == 300),
         (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 300),
@@ -219,6 +222,7 @@ async def rollup_loop() -> None:
         await asyncio.to_thread(run_days)
         await asyncio.to_thread(run_detection)
         await asyncio.to_thread(run_security)
+        await asyncio.to_thread(run_dependencies)
         await asyncio.sleep(ROLLUP_SECONDS)
 
     await _repeat("flow_rollup", step)

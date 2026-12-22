@@ -48,6 +48,9 @@ Os logs de tráfego do FortiGate (formato default) e do SonicWall (Enhanced Sysl
 ### Capacidade e custo
 **Monitoramento > Capacidade** mostra média, pico e percentil 95 de cada link, quais estão saturados ou ociosos e quando um link em crescimento chega ao limite de planejamento. A projeção só aparece com histórico suficiente (56 dias, ajustável) e informa o período usado. A aba de destinos separa o tráfego entre localidades, internet e AWS, com custo opcional a partir dos preços que você cadastrar. As faixas da AWS são baixadas só quando você pede, ou enviadas por arquivo.
 
+### Dependências
+**Monitoramento > Dependências** mostra quem inicia e quem atende cada conversa, por localidade, sub-rede ou ativo. Selecione um servidor para ver e exportar em CSV as dependências dele, com aviso do que a amostragem pode não ter visto. A aba **VLANs** traz a matriz entre VLANs, também em CSV, e a aba **Política** compara o observado com as regras que você escrever, sem bloquear nada. O mapa é atualizado a cada hora cheia; conversas novas só são apontadas quando há histórico do período anterior completo.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 

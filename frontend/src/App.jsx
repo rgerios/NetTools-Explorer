@@ -29,6 +29,7 @@ import {
   Router,
   ScrollText,
   Gauge,
+  Workflow,
   RadioTower,
   ShieldHalf,
   Search,
@@ -52,6 +53,7 @@ import Dashboard from './Dashboard';
 import FlowsView, { FLOW_FILTER } from './FlowsView';
 import InsightsView from './InsightsView';
 import CapacityView from './CapacityView';
+import DependenciesView from './DependenciesView';
 import FirewallsView from './FirewallsView';
 import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
@@ -1081,6 +1083,7 @@ export default function App() {
         { id: 'status', label: 'Status', icon: Activity },
         { id: 'flows', label: 'Tráfego', icon: ArrowLeftRight },
         { id: 'alerts', label: 'Alertas', icon: BellRing },
+        { id: 'dependencies', label: 'Dependências', icon: Workflow },
         { id: 'capacity', label: 'Capacidade', icon: Gauge },
         { id: 'syslogs', label: 'Syslogs', icon: Terminal },
       ],
@@ -2318,6 +2321,8 @@ export default function App() {
             onUsage={showUsage}
           />
         )}
+
+        {tab === 'dependencies' && <DependenciesView authFetch={authFetch} isAdmin={isAdmin} sites={sites} />}
 
         {tab === 'capacity' && <CapacityView authFetch={authFetch} isAdmin={isAdmin} sites={sites} onUsage={showUsage} />}
 
