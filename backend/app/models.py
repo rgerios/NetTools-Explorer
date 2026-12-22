@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -539,6 +539,63 @@ class AlertLink(Base):
     interface: Mapped["SflowInterface"] = relationship()
 
 
+class Firewall(Base):
+    """A firewall that sends its logs by syslog, known by the address they come from."""
+
+    __tablename__ = "firewalls"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_ip: Mapped[str] = mapped_column(String(45), unique=True)
+    vendor: Mapped[str] = mapped_column(String(16))  # key of app.firewall.adapters.ADAPTERS
+    name: Mapped[str] = mapped_column(String(120))
+    serial: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), default="America/Sao_Paulo")  # of logs without one
+    authorized: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)  # NULL = seen, nobody decided yet
+    first_seen: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_log_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # last traffic log
+    clock_offset: Mapped[Optional[float]] = mapped_column(nullable=True)  # seconds behind this server
+
+
+class FirewallLog(Base):
+    """Equal connections logged by a firewall within one minute."""
+
+    __tablename__ = "firewall_logs"
+    __table_args__ = (
+        Index("ix_firewall_logs_src", "src_ip", "bucket"),
+        Index("ix_firewall_logs_nat_src", "nat_src_ip", "bucket", postgresql_where=text("nat_src_ip IS NOT NULL")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    firewall_id: Mapped[int] = mapped_column(ForeignKey("firewalls.id", ondelete="CASCADE"))
+    bucket: Mapped[datetime] = mapped_column(DateTime, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime)  # start of the oldest session
+    last_at: Mapped[datetime] = mapped_column(DateTime)
+    src_ip: Mapped[str] = mapped_column(String(45))
+    dst_ip: Mapped[str] = mapped_column(String(45))
+    protocol: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    dst_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    nat_src_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    nat_dst_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    nat_dst_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    action: Mapped[str] = mapped_column(String(8))  # allowed | blocked | detected
+    rule: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    user: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    app: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    clock_ok: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)  # NULL = the log had no time
+    records: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class FirewallSettings(Base):
+    """Single row (id=1)."""
+
+    __tablename__ = "firewall_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tolerance_seconds: Mapped[int] = mapped_column(Integer, default=120)  # between the log and the sampled traffic
+    max_clock_skew_seconds: Mapped[int] = mapped_column(Integer, default=60)
+
+
 class AutomationSettings(Base):
     """Single row (id=1): schedule, retention (days, 0 = forever) and last runs."""
 
@@ -551,6 +608,7 @@ class AutomationSettings(Base):
     syslog_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     app_log_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     flow_retention_days: Mapped[int] = mapped_column(Integer, default=30)
+    firewall_retention_days: Mapped[int] = mapped_column(Integer, default=30)
     flow_5m_retention_days: Mapped[int] = mapped_column(Integer, default=90)
     flow_1h_retention_days: Mapped[int] = mapped_column(Integer, default=395)
     sflow_silent_minutes: Mapped[int] = mapped_column(Integer, default=10)

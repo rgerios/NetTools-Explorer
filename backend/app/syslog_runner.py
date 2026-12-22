@@ -3,6 +3,7 @@ import logging
 import signal
 
 from app.config import settings
+from app.firewall.collector import collector as firewalls
 from app.schema import prepare_database
 from app.syslog.server import start_syslog_servers
 
@@ -33,6 +34,7 @@ async def main() -> None:
     if tcp_server:
         tcp_server.close()
         await tcp_server.wait_closed()
+    firewalls.flush()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from typing import Optional
 
 from app.applog import log_event
 from app.database import SessionLocal
+from app.firewall.collector import FLUSH_SECONDS, collector as firewalls
 from app.models import Switch, SyslogMessage
 from app.syslog.correlate import match_switch_by_hostname
 from app.syslog.parser import parse_syslog_line
@@ -33,6 +34,8 @@ def _save_syslog(raw: str, source_ip: str, source_type: str) -> None:
     # text columns reject outright ("a string literal cannot contain NUL
     # (0x00) characters"); strip them rather than losing the message.
     raw = raw.replace("\x00", "")
+    if firewalls.handle(raw, source_ip):
+        return
     parsed = parse_syslog_line(raw, source_ip=source_ip)
     db = SessionLocal()
     try:
@@ -87,10 +90,23 @@ async def handle_tcp_client(reader: asyncio.StreamReader, writer: asyncio.Stream
         await writer.wait_closed()
 
 
+async def firewall_flush_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(firewalls.flush)
+        except Exception as exc:
+            logger.error("Failed to save firewall logs: %s", exc)
+        await asyncio.sleep(FLUSH_SECONDS)
+
+
+_tasks: set[asyncio.Task] = set()  # the loop keeps only weak references
+
+
 async def start_syslog_servers(udp_port: int, tcp_port: int) -> tuple[Optional[asyncio.DatagramTransport], Optional[asyncio.AbstractServer]]:
     loop = asyncio.get_running_loop()
     udp_transport: Optional[asyncio.DatagramTransport] = None
     tcp_server: Optional[asyncio.AbstractServer] = None
+    _tasks.add(loop.create_task(firewall_flush_loop()))
 
     try:
         udp_transport, _ = await loop.create_datagram_endpoint(

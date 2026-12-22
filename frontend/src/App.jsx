@@ -29,6 +29,7 @@ import {
   Router,
   ScrollText,
   RadioTower,
+  ShieldHalf,
   Search,
   Server,
   Shield,
@@ -49,6 +50,7 @@ import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
 import FlowsView, { FLOW_FILTER } from './FlowsView';
 import InsightsView from './InsightsView';
+import FirewallsView from './FirewallsView';
 import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
 import TopologyGraph from './TopologyGraph';
@@ -1093,6 +1095,7 @@ export default function App() {
       title: 'Sistema',
       items: [
         { id: 'sflow', label: 'Coleta sFlow', icon: RadioTower },
+        { id: 'firewalls', label: 'Firewalls', icon: ShieldHalf },
         { id: 'automation', label: 'Automação', icon: CalendarClock },
         { id: 'app-logs', label: 'Logs da aplicação', icon: ScrollText },
         ...(isAdmin ? [{ id: 'users', label: 'Usuários', icon: UserCog }] : []),
@@ -2312,6 +2315,8 @@ export default function App() {
             onUsage={showUsage}
           />
         )}
+
+        {tab === 'firewalls' && <FirewallsView authFetch={authFetch} isAdmin={isAdmin} />}
 
         {tab === 'sflow' && <SflowView authFetch={authFetch} isAdmin={isAdmin} sites={sites} onUsage={showUsage} />}
 

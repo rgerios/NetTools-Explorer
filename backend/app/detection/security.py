@@ -56,6 +56,8 @@ class Hit:
     # (title, rows); a row has ip or label, value for the bar, and its text.
     lists: list[tuple[str, list[dict]]] = field(default_factory=list)
     samples: int = 0
+    # Ports and peers of the traffic that matched, used to find its firewall logs.
+    scope: dict[str, list] = field(default_factory=dict)
 
 
 class NotReady(Exception):
@@ -177,6 +179,7 @@ def horizontal_scan(c: Context) -> list[Hit]:
                     ("Alguns destinos", [{"ip": ip, "value": int(s), "text": _samples(s)} for ip, s in targets]),
                 ],
                 int(sum(p[3] for p in ports)),
+                {"ports": sorted({p[1] for p in ports})},
             )
         )
     return hits
@@ -212,6 +215,7 @@ def vertical_scan(c: Context) -> list[Hit]:
                     ("Algumas portas", [{"label": c.apps.label(p, q), "value": int(s), "text": _samples(s)} for p, q, s in ports]),
                 ],
                 int(sum(t[2] for t in targets)),
+                {"peers": [t[0] for t in targets]},
             )
         )
     return hits
@@ -306,6 +310,7 @@ def syn_flood(c: Context) -> list[Hit]:
                     ("Serviços atingidos", [{"label": c.apps.label(6, p), "value": float(r), "text": f"{_n(float(r))} SYN/s"} for p, r, *_ in services[:TOP]]),
                 ],
                 int(sum(s[4] for s in services)),
+                {"ports": [s[0] for s in services]},
             )
         )
     return hits
@@ -362,6 +367,7 @@ def exfiltration(c: Context) -> list[Hit]:
                 [("Enviado", _size(float(volume))), ("Habitual", _size(usual)), ("Destinos", _n(targets))],
                 [("Principais destinos", _share(to)), ("Aplicações", _share([(c.apps.label(p, q), v, t) for p, q, v, t in apps], "label"))],
                 int(samples),
+                {"peers": [ip for ip, _, _ in to]},
             )
         )
     return hits
@@ -414,6 +420,7 @@ def lateral_movement(c: Context) -> list[Hit]:
                 [("Novos acessos", _n(n)), ("Hosts acessados", _n(hosts))],
                 [("Destinos inéditos", [{"ip": ip, "value": int(v), "text": c.apps.label(6, port)} for ip, port, v in to])],
                 int(samples),
+                {"ports": learned, "peers": sorted({ip for ip, _, _ in to})},
             )
         )
     return hits
@@ -448,6 +455,7 @@ def external_dns(c: Context) -> list[Hit]:
                 [("Hosts consultando", _n(hosts))],
                 [("Quem consulta", [{"ip": ip, "value": int(v), "text": _samples(v)} for ip, v in who])],
                 int(samples),
+                {"ports": c.params["ports"]},
             )
         )
     return hits
@@ -472,6 +480,7 @@ def _evidence(db: Session, hit: Hit) -> dict[str, Any]:
     names = host_names(db, {hit.subject} | {r["ip"] for _, rows in hit.lists for r in rows if "ip" in r})
     return {
         "samples": hit.samples,
+        "scope": hit.scope,
         "subject_name": names.get(hit.subject),
         "facts": [{"label": k, "text": v} for k, v in hit.facts],
         "lists": [{"title": t, "rows": [{**r, "name": names.get(r["ip"])} if "ip" in r else r for r in rows]} for t, rows in hit.lists],

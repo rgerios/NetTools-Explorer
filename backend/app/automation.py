@@ -18,6 +18,7 @@ from app.flows.rollup import run_rollups
 from app.models import (
     AppLog,
     AutomationSettings,
+    FirewallLog,
     FlowRecord,
     FlowRollup,
     InterfaceTraffic,
@@ -45,6 +46,7 @@ RETENTION = {
     "syslog_retention_days": [(SyslogMessage.received_at, None)],
     "app_log_retention_days": [(AppLog.created_at, None)],
     "flow_retention_days": [(FlowRecord.bucket, None), (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 60)],
+    "firewall_retention_days": [(FirewallLog.bucket, None)],
     "flow_5m_retention_days": [
         (FlowRollup.bucket, FlowRollup.resolution == 300),
         (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 300),

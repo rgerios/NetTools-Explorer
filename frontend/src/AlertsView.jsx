@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertOctagon, AlertTriangle, BellRing, ChevronDown, GraduationCap, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import FirewallMatch from './FirewallMatch';
 import LinkChart from './LinkChart';
 import SecurityRules, { SAMPLING_NOTE } from './SecurityRules';
 import { RankBars, formatNumber } from './charts';
@@ -125,6 +126,7 @@ function AlertCard({ alert, expanded, onToggle, onUsage, onJudge, authFetch, isA
             </div>
           )}
           <LinkChart interfaceId={link.interface_id} name={link.name} place={link.switch_name} direction={link.metric.split('_')[0]} authFetch={authFetch} onUsage={onUsage} />
+          <FirewallMatch alertId={alert.id} authFetch={authFetch} />
           <button onClick={() => onUsage(usage())} className={BTN.secondary}>Ver quem usou o link durante o alerta</button>
           {isAdmin && (
             <div className="flex flex-wrap items-center gap-2">
@@ -147,7 +149,7 @@ function AlertCard({ alert, expanded, onToggle, onUsage, onJudge, authFetch, isA
   );
 }
 
-function SecurityCard({ alert, expanded, onToggle, onUsage, onJudge, onExcept, isAdmin }) {
+function SecurityCard({ alert, expanded, onToggle, onUsage, onJudge, onExcept, authFetch, isAdmin }) {
   const critical = alert.severity === 'critical';
   const { facts, lists, samples } = alert.evidence;
   const usage = (ip) => onUsage({ ip, start: Date.parse(`${alert.started_at}Z`) / 1000, end: (alert.ended_at ? Date.parse(`${alert.ended_at}Z`) + 60000 : Date.now()) / 1000 });
@@ -198,6 +200,7 @@ function SecurityCard({ alert, expanded, onToggle, onUsage, onJudge, onExcept, i
               );
             })}
           </div>
+          <FirewallMatch alertId={alert.id} authFetch={authFetch} />
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Baseado em {formatNumber(samples, 0)} {samples === 1 ? 'amostra' : 'amostras'}. {SAMPLING_NOTE}
           </p>

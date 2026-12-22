@@ -42,6 +42,9 @@ Em **Monitoramento > Tráfego**, arraste sobre um pico e clique em **Ver quem us
 ### Detecções de segurança
 Sete regras procuram varredura de rede e de portas, possível DDoS, SYN flood, exfiltração, movimento lateral e DNS não autorizado. São indícios a investigar: a aplicação nunca bloqueia nada, e varreduras lentas podem escapar da amostragem. Limiares, janelas, severidade e exceções ficam em **Monitoramento > Alertas > Configuração**. A regra de DNS só funciona depois que os servidores autorizados são informados.
 
+### Correlação com firewall
+Os logs de tráfego do FortiGate (formato default) e do SonicWall (Enhanced Syslog) chegam pela porta de syslog, 5514. Em **Sistema > Firewalls** o firewall é autorizado, e cada alerta passa a mostrar usuário, regra, ação e a confiança da correspondência, considerando os IPs antes e depois do NAT. Para outro fabricante, crie um adaptador em `backend/app/firewall/adapters.py`.
+
 ### Automação
 Coleta agendada de todos os switches (padrão: a cada hora) e limpeza diária de métricas, syslogs e logs antigos (padrão: 90 dias). Ajustável em **Sistema > Automação**.
 

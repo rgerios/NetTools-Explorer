@@ -11,6 +11,8 @@ from app.collectors.config_collector import _diff_counts, _hash_config
 from app.crypto import encrypt_secret
 from app.models import (
     DetectionSettings,
+    Firewall,
+    FirewallLog,
     FlowRecord,
     InterfaceTraffic,
     KnownNetwork,
@@ -290,6 +292,32 @@ def _add_flows(db: Session, rng: random.Random, by_name: dict[str, Switch], now:
                              dst_ip="10.0.0.30", protocol=6, service_port=port, vlan=10, src_mac=scanner_mac,
                              dst_mac=None, input_if=None, output_if=None, bytes=60 * 2048, packets=2048, samples=1, sampling_rate=2048, syn_packets=2048, tcp_flags=2, to_service=True))
     db.bulk_insert_mappings(FlowRecord, rows)
+    _add_firewall(db, rows, scanner_ip, now)
+
+
+def _add_firewall(db: Session, flows: list[dict], scanner_ip: str, now: datetime) -> None:
+    """Logs of a firewall for the scan and for the web access of the last day."""
+    for old in db.query(Firewall).filter(Firewall.serial == "DEMO"):
+        db.query(FirewallLog).filter(FirewallLog.firewall_id == old.id).delete(synchronize_session=False)
+        db.delete(old)
+    db.flush()
+    if db.query(Firewall.id).filter(Firewall.source_ip == "10.0.0.1").first():
+        return
+    firewall = Firewall(source_ip="10.0.0.1", vendor="fortigate", name="FW-HOSP-01", serial="DEMO", authorized=True, clock_offset=0.4,
+                        first_seen=now - timedelta(days=3), last_seen=now, last_log_at=now)
+    db.add(firewall)
+    db.flush()
+    logs = []
+    for f in flows:
+        web = f["dst_ip"] in ("200.160.2.3", "142.250.79.46")
+        scan = f["src_ip"] == scanner_ip and f["dst_ip"] == "10.0.0.30" and f.get("to_service")
+        if f["bucket"] < now - timedelta(days=1) or not (web or scan):
+            continue
+        logs.append(dict(firewall_id=firewall.id, bucket=f["bucket"], started_at=f["bucket"], last_at=f["bucket"] + timedelta(seconds=30), src_ip=f["src_ip"],
+                         dst_ip=f["dst_ip"], protocol=6, dst_port=f["service_port"], nat_src_ip="203.0.113.10" if web else None,
+                         action="allowed" if web else "blocked", rule="Internet (ID 12)" if web else "Bloqueio implícito (ID 0)",
+                         user="recepcao03" if f["src_ip"] == scanner_ip else None, app="HTTPS" if web else None, clock_ok=True, records=1))
+    db.bulk_insert_mappings(FirewallLog, logs)
 
 
 def _add_sflow_health(db: Session, rng: random.Random, by_name: dict[str, Switch], now: datetime) -> None:

@@ -333,6 +333,7 @@ class AutomationIn(BaseModel):
     metrics_retention_days: RetentionDays
     syslog_retention_days: RetentionDays
     app_log_retention_days: RetentionDays
+    firewall_retention_days: RetentionDays
     flow_retention_days: RetentionDays
     flow_5m_retention_days: RetentionDays
     flow_1h_retention_days: RetentionDays

@@ -14,6 +14,7 @@ from app.database import get_db
 from app.detection.anomaly import alert_out
 from app.detection.baseline import get_settings, learning_status
 from app.detection.security import RULES, security_rules
+from app.firewall.correlate import firewall_view
 from app.models import AdminPair, Alert, CalendarException, SecurityException, Switch, User
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
@@ -262,6 +263,14 @@ def delete_exception(row_id: int, db: Session = Depends(get_db), _: User = Depen
         raise HTTPException(status_code=404, detail="Exceção não encontrada")
     db.delete(row)
     db.commit()
+
+
+@router.get("/{alert_id}/firewall")
+def alert_firewall(alert_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    row = db.get(Alert, alert_id)
+    if row is None:
+        raise HTTPException(404, "Alerta não encontrado")
+    return firewall_view(db, row)
 
 
 @router.patch("/{alert_id}", status_code=204)
