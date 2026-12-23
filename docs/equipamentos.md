@@ -1,0 +1,86 @@
+# Conectar equipamentos
+
+[← Voltar ao início](../README.md)
+
+Troque `IP_DO_SERVIDOR` pelo endereço do servidor. Em uma instância de cliente, use as portas mostradas por `./deploy.sh list`. A sintaxe pode variar com o firmware: confira na documentação da sua versão.
+
+## Acesso ao switch
+A coleta usa SSH (recomendado) ou Telnet e só envia comandos de leitura (`show`).
+
+- Crie um usuário próprio para a aplicação, com o menor privilégio que ainda permita ler a configuração.
+- Preencha a senha de `enable` se o equipamento pedir.
+- Libere o acesso do servidor à porta 22 (ou 23) e ao ping.
+
+## Syslog
+Destino: porta **5514**, UDP ou TCP.
+
+**Cisco IOS**
+```text
+logging host IP_DO_SERVIDOR transport udp port 5514
+logging trap informational
+```
+
+**FortiGate**
+```text
+config log syslogd setting
+    set status enable
+    set server "IP_DO_SERVIDOR"
+    set mode udp
+    set port 5514
+    set format default
+end
+```
+Em cada política que interessa, ative o registro de todas as sessões.
+
+**SonicWall**
+1. Em Device, Log, Syslog, adicione o servidor na porta 5514, com o formato **Enhanced Syslog**.
+2. Ative a opção de mostrar UTC nos logs ou confira o fuso no cadastro do firewall.
+3. Ative o log nas regras de acesso que interessam.
+
+Depois, autorize o firewall em **Sistema > Firewalls**.
+
+## sFlow
+Destino: porta **6343/udp**. Ative nas portas de acesso e nos uplinks.
+
+**Dell OS10**
+```text
+sflow enable
+sflow collector IP_DO_SERVIDOR 6343
+sflow sample-rate 4096
+sflow polling-interval 30
+interface range ethernet 1/1/1-1/1/54
+ sflow enable
+```
+Com o switch na VRF de gerência, pode ser preciso `vrf management` no comando do coletor.
+
+**Dell N-Series (OS6)**
+```text
+sflow 1 destination owner nettools timeout 2147483647
+sflow 1 destination IP_DO_SERVIDOR 6343
+interface range gigabitethernet 1/0/1-48
+ sflow 1 sampling 4096
+ sflow 1 polling 30
+interface range tengigabitethernet 1/0/1-4
+ sflow 1 sampling 4096
+ sflow 1 polling 30
+```
+
+Só entram dados de switches cadastrados ou autorizados em **Sistema > Coleta sFlow**. Um número de amostragem menor dá mais precisão e mais carga: comece em 4096.
+
+## Conferir se está chegando
+No servidor, para o syslog:
+```bash
+sudo tcpdump -ni any port 5514
+```
+Para o sFlow:
+```bash
+sudo tcpdump -ni any udp port 6343
+```
+
+- **Nada aparece:** confira rota, firewall no caminho e o endereço configurado no switch.
+- **Aparece, mas não chega à tela:** veja **Sistema > Logs da aplicação** e se o switch está cadastrado com o mesmo IP que envia os dados.
+
+Para testar o tráfego sem um switch:
+```bash
+docker exec nettools_flows python -m app.flows.replay synthetic --agent 10.99.0.1 --seconds 180
+```

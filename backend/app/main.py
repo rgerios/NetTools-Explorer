@@ -11,7 +11,7 @@ from app.automation import cleanup_loop, cloud_ranges_loop, collection_loop, dns
 from app.collectors.config_monitor import config_snapshot_loop
 from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
-from app.database import SessionLocal
+from app.database import RequestGate, SessionLocal
 from app.models import AutomationSettings, Site, User
 from app.routers import alerts, auth, automation, capacity, dependencies, diagnostics, firewalls, flows, insights, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, tools, users
 from app.schema import prepare_database
@@ -88,6 +88,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="NetTools Explorer API", version="0.1.0", lifespan=lifespan)
 
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+app.add_middleware(RequestGate)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,

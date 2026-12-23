@@ -318,7 +318,7 @@ export default function App() {
     const res = await authFetch(`${API}/switches/status/summary`);
     if (res.ok) {
       setStatusSummary(await res.json());
-      setLastPoll(new Date().toLocaleTimeString());
+      setLastPoll(new Date().toLocaleTimeString('pt-BR'));
     }
   };
 
@@ -1573,8 +1573,8 @@ export default function App() {
                     {switchDetailTab === 'vlans' && (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {selectedSwitch.vlans?.map((v) => (
-                          <div key={v.id} className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100 dark:border-emerald-500/20">
-                            <div className="text-xs text-emerald-600 font-mono font-bold">VLAN {v.vlan_id}</div>
+                          <div key={v.id} className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20">
+                            <div className="text-xs text-emerald-600 dark:text-emerald-400 font-mono font-bold">VLAN {v.vlan_id}</div>
                             <div className="text-sm font-semibold text-slate-900 dark:text-slate-50 mt-0.5">{v.name}</div>
                           </div>
                         ))}
@@ -1953,7 +1953,7 @@ export default function App() {
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-semibold text-slate-900 dark:text-slate-50 truncate">{d.name}</div>
                         <div className="text-[10px] text-slate-400 dark:text-slate-500">
-                          Atualizado em {new Date(d.updated_at).toLocaleDateString()}
+                          Atualizado em {new Date(d.updated_at + 'Z').toLocaleDateString('pt-BR')}
                         </div>
                       </div>
                       {isAdmin && (
@@ -2371,7 +2371,7 @@ export default function App() {
                         </span>
                       </td>
                       <td className="p-3.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                        {new Date(l.created_at).toLocaleString()}
+                        {new Date(l.created_at + 'Z').toLocaleString('pt-BR')}
                       </td>
                       <td className="p-3.5 text-slate-600 dark:text-slate-300">{logSourceLabel(l.source)}</td>
                       <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-50">{l.switch_name || '-'}</td>
@@ -2464,7 +2464,7 @@ export default function App() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
-                        {new Date(u.created_at).toLocaleDateString()}
+                        {new Date(u.created_at + 'Z').toLocaleDateString('pt-BR')}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button onClick={() => handleDeleteUser(u.id)} className="text-rose-500 hover:text-rose-700">
