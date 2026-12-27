@@ -8,11 +8,14 @@
 | :--- | :---: | :---: |
 | Ver painéis, tráfego, alertas, inventário e syslogs | ✅ | ✅ |
 | Usar Ferramentas (portas, ping, DNS, WHOIS) | ✅ | ✅ * |
+| Ver senhas, chaves e comunidades SNMP na configuração dos switches | ✅ | – ** |
 | Cadastrar, coletar e importar | ✅ | – |
 | Alterar limites, alertas e automação | ✅ | – |
 | Notificações e usuários | ✅ | – |
 
 \* O administrador pode desligar os testes de portas e ping para analistas.
+
+\*\* O analista vê a configuração com `<oculto>` nesses trechos, no texto completo e na comparação. Uma senha trocada ainda aparece como linha alterada. Isso não vale para a tela **Syslogs**: um switch que registra os comandos digitados pode mandar uma senha dentro da mensagem.
 
 A regra é aplicada na API, não só na tela, e há testes automáticos que conferem todas as rotas.
 

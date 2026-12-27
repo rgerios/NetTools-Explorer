@@ -238,7 +238,6 @@ class ConfigSnapshotOut(BaseModel):
     id: int
     switch_id: int
     snapshot_date: date
-    config_hash: str
     changed_from_previous: bool
     lines_added: int
     lines_removed: int

@@ -9,6 +9,7 @@ from app.applog import log_event
 from app.auth import get_current_user, require_admin
 from app.analytics.environment import metric_series, short_name, switch_ids_by_name
 from app.collectors.config_collector import capture_switch_config
+from app.collectors.config_secrets import hide_secrets
 from app.collectors.switch_collector import collect_switch_data, fetch_port_detail
 from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import encrypt_secret
@@ -286,7 +287,7 @@ def switch_config_snapshot_detail(
     switch_id: int,
     snapshot_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
     snap = (
         db.query(SwitchConfigSnapshot)
@@ -295,7 +296,10 @@ def switch_config_snapshot_detail(
     )
     if not snap:
         raise HTTPException(status_code=404, detail="Snapshot de configuração não encontrado")
-    return snap
+    detail = ConfigSnapshotDetailOut.model_validate(snap)
+    if user.role != "admin":
+        detail.raw_config = "\n".join(hide_secrets(snap.raw_config.splitlines()))
+    return detail
 
 
 @router.get("/{switch_id}/config/diff/{snapshot_id}", response_model=ConfigDiffOut)
@@ -303,7 +307,7 @@ def switch_config_diff(
     switch_id: int,
     snapshot_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
     snap = (
         db.query(SwitchConfigSnapshot)
@@ -327,8 +331,12 @@ def switch_config_diff(
 
     # Not ndiff: it compares changed lines with each other, which takes
     # minutes when a large configuration changes a lot.
+    opcodes = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes()
+    # Hidden only after comparing, or a changed password would not show as a change.
+    if user.role != "admin":
+        old_lines, new_lines = hide_secrets(old_lines), hide_secrets(new_lines)
     diff_lines = []
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
+    for op, i1, i2, j1, j2 in opcodes:
         if op == "equal":
             diff_lines += [{"op": "context", "text": line} for line in old_lines[i1:i2]]
         else:
