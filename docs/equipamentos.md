@@ -5,7 +5,7 @@
 Troque `IP_DO_SERVIDOR` pelo endereço do servidor. Em uma instância de cliente, use as portas mostradas por `./deploy.sh list`. A sintaxe pode variar com o firmware: confira na documentação da sua versão.
 
 ## Acesso ao switch
-A coleta usa SSH (recomendado) ou Telnet e só envia comandos de leitura (`show`).
+A coleta usa SSH (recomendado) ou Telnet e só envia comandos de leitura (`show`). No Dell OS10, use SSH: a coleta por Telnet não é aceita para ele.
 
 - Crie um usuário próprio para a aplicação, com o menor privilégio que ainda permita ler a configuração.
 - Preencha a senha de `enable` se o equipamento pedir.

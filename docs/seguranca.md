@@ -37,7 +37,11 @@ Sem um servidor DNS informado, a aplicação usa o do próprio servidor. Se ele 
 - A senha inicial do `admin` é aleatória e fica em `secrets/admin_password.txt`. Entregue-a com cuidado e apague o arquivo depois de guardá-la em local seguro.
 - Senhas de usuários são guardadas com bcrypt. As dos switches são cifradas com a chave do `.env`.
 - `.env`, `secrets/`, `certs/` e `instances/` ficam fora do git.
-- A sessão dura 24 horas. Após 5 tentativas erradas, o acesso é bloqueado por 5 minutos.
+- Cada pessoa troca a própria senha em **Trocar senha**, no rodapé do menu. O administrador redefine a dos outros em **Usuários**.
+- Sem acesso de administrador, rode `./deploy.sh password` no servidor: ele cria uma senha nova para o `admin`.
+- A sessão dura 24 horas. Trocar ou redefinir a senha encerra as outras sessões daquela pessoa.
+- Após 5 tentativas erradas, aquele usuário fica bloqueado por 5 minutos no endereço de onde vieram. Muitas tentativas com nomes diferentes bloqueiam o endereço.
+- Bloqueios, criação e remoção de usuários e senhas redefinidas ficam em **Logs da aplicação**.
 
 ## Recomendações para o servidor
 - Libere 443 só para quem usa, e 5514 e 6343 só para os equipamentos. O endereço de origem do syslog e do sFlow por UDP pode ser forjado.

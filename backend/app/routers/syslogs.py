@@ -1,7 +1,8 @@
+from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
-from sqlalchemy import func
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import func, insert
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_admin
@@ -12,6 +13,8 @@ from app.syslog.correlate import match_switch_by_hostname
 from app.syslog.parser import parse_syslog_line
 
 router = APIRouter(prefix="/api/syslogs", tags=["syslogs"])
+
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
 @router.get("", response_model=list[SyslogOut])
@@ -77,29 +80,24 @@ def syslog_stats(
 
 
 @router.post("/upload")
-async def upload_syslog_file(
+def upload_syslog_file(
     file: UploadFile = File(...),
-    source_ip: str = Form("0.0.0.0"),
+    source_ip: str = Form("0.0.0.0", max_length=64),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    content = await file.read()
-    lines = content.decode("utf-8", errors="replace").splitlines()
-    sw = db.query(Switch).filter(Switch.ip_address == source_ip).first()
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Arquivo maior que 20 MB. Divida-o e importe em partes.")
     switches = db.query(Switch).all()
-    inserted = 0
-    for line in lines:
-        if not line.strip():
-            continue
-        parsed = parse_syslog_line(line, source_ip=source_ip)
-        line_switch = sw or match_switch_by_hostname(switches, line)
-        db.add(
-            SyslogMessage(
-                switch_id=line_switch.id if line_switch else None,
-                source_type="file",
-                **parsed,
-            )
-        )
-        inserted += 1
-    db.commit()
-    return {"filename": file.filename, "inserted": inserted}
+    known = next((s for s in switches if s.ip_address == source_ip), None)
+    now = datetime.utcnow()
+    rows = []
+    for line in content.decode("utf-8", errors="replace").splitlines():
+        if line.strip("\x00 \t"):
+            sw = known or match_switch_by_hostname(switches, line)
+            rows.append({**parse_syslog_line(line, source_ip=source_ip), "switch_id": sw.id if sw else None, "source_type": "file", "received_at": now})
+    if rows:
+        db.execute(insert(SyslogMessage), rows)
+        db.commit()
+    return {"filename": file.filename, "inserted": len(rows)}

@@ -1,8 +1,18 @@
+# Docker keeps every line a container prints forever unless told otherwise.
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:16-alpine
+    # The 64 MB of Docker are not enough for the queries over months of history.
+    shm_size: 256m
     container_name: ${INSTANCE_PREFIX:-nettools}_postgres
     restart: unless-stopped
+    logging: *logs
     environment:
       POSTGRES_USER: nettools
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nettools_secret}
@@ -23,6 +33,7 @@ services:
       dockerfile: Dockerfile
     container_name: ${INSTANCE_PREFIX:-nettools}_backend
     restart: unless-stopped
+    logging: *logs
     depends_on:
       postgres:
         condition: service_healthy
@@ -45,6 +56,7 @@ services:
       dockerfile: Dockerfile
     container_name: ${INSTANCE_PREFIX:-nettools}_syslog
     restart: unless-stopped
+    logging: *logs
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,6 +75,7 @@ services:
       dockerfile: Dockerfile
     container_name: ${INSTANCE_PREFIX:-nettools}_flows
     restart: unless-stopped
+    logging: *logs
     depends_on:
       postgres:
         condition: service_healthy
@@ -81,6 +94,7 @@ services:
         APP_VERSION: ${APP_VERSION:-}
     container_name: ${INSTANCE_PREFIX:-nettools}_frontend
     restart: unless-stopped
+    logging: *logs
     depends_on:
       - backend
     environment:

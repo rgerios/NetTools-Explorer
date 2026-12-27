@@ -86,10 +86,11 @@ def update_diagram(
 @router.delete("/{diagram_id}", status_code=204)
 def delete_diagram(diagram_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
     diagram = _get_diagram_or_404(diagram_id, db)
-    if diagram.background_image_url:
-        _delete_upload_file(diagram.background_image_url)
+    image = diagram.background_image_url
     db.delete(diagram)
     db.commit()
+    if image:
+        _delete_upload_file(image)
 
 
 @router.get("/{diagram_id}/background")
@@ -103,7 +104,7 @@ def read_background(diagram_id: int, db: Session = Depends(get_db), _: User = De
 
 
 @router.post("/{diagram_id}/background", response_model=ManualTopologyOut)
-async def upload_background(
+def upload_background(
     diagram_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -115,13 +116,12 @@ async def upload_background(
     if ext not in ALLOWED_EXTENSIONS or file.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(status_code=400, detail="Formato de imagem não suportado (use PNG, JPG, SVG ou WEBP)")
 
-    contents = await file.read()
+    contents = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(contents) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="Imagem excede o tamanho máximo de 8MB")
 
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-    if diagram.background_image_url:
-        _delete_upload_file(diagram.background_image_url)
+    previous = diagram.background_image_url
 
     filename = f"{uuid.uuid4().hex}{ext}"
     with open(os.path.join(UPLOAD_DIR, filename), "wb") as f:
@@ -129,6 +129,8 @@ async def upload_background(
 
     diagram.background_image_url = f"/uploads/topology/{filename}"
     db.commit()
+    if previous:  # only now that the new one is safe
+        _delete_upload_file(previous)
     db.refresh(diagram)
     return diagram
 

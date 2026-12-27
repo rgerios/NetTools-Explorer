@@ -4,7 +4,6 @@ import {
   BellRing,
   AlertTriangle,
   Bell,
-  Box,
   Building2,
   CheckCircle2,
   Clock,
@@ -12,10 +11,8 @@ import {
   Stethoscope,
   Wrench,
   GitBranch,
-  HardDrive,
   History,
-  Image as ImageIcon,
-  Link2,
+  KeyRound,
   Lock,
   LogOut,
   LayoutDashboard,
@@ -28,7 +25,6 @@ import {
   Phone,
   Plus,
   RefreshCw,
-  Router,
   ScrollText,
   Gauge,
   Presentation,
@@ -44,7 +40,6 @@ import {
   Pencil,
   Copy,
   TrendingUp,
-  Upload,
   User as UserIcon,
   UserCog,
   Wifi,
@@ -60,35 +55,25 @@ import CapacityView from './CapacityView';
 import DiagnosticsView from './DiagnosticsView';
 import ToolsView from './ToolsView';
 import DependenciesView from './DependenciesView';
-import { DiagramThumb, useDiagramImage } from './DiagramImage';
 import ExecutiveView from './ExecutiveView';
 import NotificationsView from './NotificationsView';
 import FirewallsView from './FirewallsView';
 import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
-import TopologyGraph from './TopologyGraph';
+import AppLogsView from './AppLogsView';
+import MacsView from './MacsView';
+import ManualTopologyView from './ManualTopologyView';
+import PasswordDialog from './PasswordDialog';
+import StatusView from './StatusView';
+import SyslogsView from './SyslogsView';
+import TopologyView from './TopologyView';
+import UsersView from './UsersView';
+import { ErrorBoundary } from './ErrorBoundary';
+import { errorText } from './errors';
 import { AmbientBackground, useEffectsPreference } from './effects';
-import { BTN, CARD, PageHeader, StatPill, logLevelClass, severityClass } from './ui';
+import { BTN, CARD, PageHeader, StatusDot } from './ui';
 
 const API = '/api';
-
-const MANUAL_NODE_ICONS = {
-  switch: Server,
-  phone: Phone,
-  pc: Monitor,
-  server: HardDrive,
-  router: Router,
-  ap: Wifi,
-  generic: Box,
-};
-
-function StatusDot({ online }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={`w-2 h-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-    </span>
-  );
-}
 
 function ToastStack({ toasts, onDismiss }) {
   const tone = {
@@ -122,8 +107,11 @@ function ToastStack({ toasts, onDismiss }) {
 export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem('nt_token') || '');
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('nt_user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      return JSON.parse(localStorage.getItem('nt_user'));
+    } catch {
+      return null;
+    }
   });
 
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
@@ -149,6 +137,9 @@ export default function App() {
   const [tvMode, setTvMode] = useState(false);
   const [effectsOn, toggleEffects] = useEffectsPreference();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false); // small screens only
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [offline, setOffline] = useState(false);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -180,15 +171,8 @@ export default function App() {
     setFlowFilter({ ...FLOW_FILTER, ...filter });
     setTab('flows');
   };
-  const [macQuery, setMacQuery] = useState('');
-  const [macResults, setMacResults] = useState([]);
-  const [syslogs, setSyslogs] = useState([]);
-  const [syslogStats, setSyslogStats] = useState(null);
-  const [syslogSearch, setSyslogSearch] = useState('');
   const [syslogSeverity, setSyslogSeverity] = useState('');
 
-  const [appLogs, setAppLogs] = useState([]);
-  const [appLogsLevel, setAppLogsLevel] = useState('');
   const [selectedPort, setSelectedPort] = useState(null);
   const [portLiveDetail, setPortLiveDetail] = useState(null);
   const [portLiveDetailLoading, setPortLiveDetailLoading] = useState(false);
@@ -213,21 +197,6 @@ export default function App() {
   });
   const [showChangesPanel, setShowChangesPanel] = useState(false);
   const changesLoadedOnce = useRef(false);
-
-  // Manual topology state
-  const [manualDiagrams, setManualDiagrams] = useState([]);
-  const [selectedDiagramId, setSelectedDiagramId] = useState(null);
-  const [diagramDetail, setDiagramDetail] = useState(null);
-  const [newDiagramName, setNewDiagramName] = useState('');
-  const [addNodeForm, setAddNodeForm] = useState({ switch_id: '', label: '', icon: 'generic' });
-  const [connectMode, setConnectMode] = useState(false);
-  const [connectFromId, setConnectFromId] = useState(null);
-  const [draggingNodeId, setDraggingNodeId] = useState(null);
-  const manualCanvasRef = useRef(null);
-
-  // User management state
-  const [users, setUsers] = useState([]);
-  const [newUserForm, setNewUserForm] = useState({ username: '', password: '', role: 'analyst' });
 
   const [toasts, setToasts] = useState([]);
   const pushToast = (message, type = 'info') => {
@@ -258,20 +227,19 @@ export default function App() {
   const isAdmin = user?.role === 'admin';
 
   const authFetch = async (url, options = {}) => {
-    const res = await fetch(url, {
-      ...options,
-      headers: {
-        ...(options.headers || {}),
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    if (res.status === 401) {
-      handleLogout();
+    // Read now: timers keep an old version of this function.
+    const session = localStorage.getItem('nt_token');
+    let res;
+    try {
+      res = await fetch(url, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${session}` } });
+    } catch (error) {
+      setOffline(true);
+      throw error;
     }
+    setOffline(res.status === 502 || res.status === 503);
+    if (res.status === 401 && session === localStorage.getItem('nt_token')) handleLogout();
     return res;
   };
-
-  const diagramImage = useDiagramImage(diagramDetail, authFetch);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -280,16 +248,17 @@ export default function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(loginForm),
-    });
-    if (!res.ok) {
-      if (res.status === 429) {
-        setLoginError('Muitas tentativas de login. Aguarde alguns minutos.');
-      } else {
-        setLoginError('Usuário ou senha inválidos');
-      }
+    }).catch(() => null);
+    if (!res?.ok) {
+      const known = { 401: 'Usuário ou senha inválidos', 429: 'Muitas tentativas de login. Aguarde alguns minutos.' };
+      setLoginError(known[res?.status] || 'O servidor não respondeu. Ele pode estar reiniciando: tente de novo em instantes.');
       return;
     }
-    const data = await res.json();
+    setLoginForm({ username: '', password: '' });
+    openSession(await res.json());
+  };
+
+  const openSession = (data) => {
     localStorage.setItem('nt_token', data.access_token);
     localStorage.setItem('nt_user', JSON.stringify(data.user));
     setToken(data.access_token);
@@ -301,6 +270,12 @@ export default function App() {
     localStorage.removeItem('nt_user');
     setToken('');
     setUser(null);
+    // The next person may not have access to what was open.
+    setTab('briefing');
+    setSelectedSwitch(null);
+    setMenuOpen(false);
+    setPasswordOpen(false);
+    setShowAddSwitch(false);
   };
 
   const fetchSites = async () => {
@@ -332,18 +307,6 @@ export default function App() {
     if (res.ok) setSelectedSwitch(await res.json());
   };
 
-  const fetchSyslogs = async (severity = syslogSeverity) => {
-    const params = new URLSearchParams();
-    if (syslogSearch) params.set('search', syslogSearch);
-    if (severity) params.set('severity', severity);
-    const [logsRes, statsRes] = await Promise.all([
-      authFetch(`${API}/syslogs?${params.toString()}`),
-      authFetch(`${API}/syslogs/stats`),
-    ]);
-    if (logsRes.ok) setSyslogs(await logsRes.json());
-    if (statsRes.ok) setSyslogStats(await statsRes.json());
-  };
-
   const openPortDetail = (port) => {
     setSelectedPort(port);
     setPortLiveDetail(null);
@@ -366,21 +329,13 @@ export default function App() {
         const data = await res.json();
         setPortLiveDetail(data.raw_output);
       } else {
-        const err = await res.json().catch(() => ({}));
-        setPortLiveDetailError(err.detail || 'Falha ao buscar detalhes ao vivo da porta.');
+        setPortLiveDetailError(await errorText(res, 'Falha ao buscar detalhes ao vivo da porta.'));
       }
     } catch {
       setPortLiveDetailError('Falha ao buscar detalhes ao vivo da porta.');
     } finally {
       setPortLiveDetailLoading(false);
     }
-  };
-
-  const fetchAppLogs = async (level = appLogsLevel) => {
-    const params = new URLSearchParams();
-    if (level) params.set('level', level);
-    const res = await authFetch(`${API}/logs?${params.toString()}`);
-    if (res.ok) setAppLogs(await res.json());
   };
 
   const [diagnosticsTab, setDiagnosticsTab] = useState('checks');
@@ -390,12 +345,19 @@ export default function App() {
     if (res.ok) setPings(await res.json());
   };
 
-  const fetchOverview = async (hours = overviewHours) => {
+  // Answers may arrive out of order when the period changes.
+  const wantedHours = useRef(overviewHours);
+  const fetchOverview = async (fresh = false) => {
+    const hours = overviewHours;
+    wantedHours.current = hours;
     setOverviewLoading(true);
-    fetchPings(hours);
+    fetchPings(hours).catch(() => {});
     try {
-      const res = await authFetch(`${API}/insights/overview?hours=${hours}`);
-      if (res.ok) setOverview(await res.json());
+      const res = await authFetch(`${API}/insights/overview?hours=${hours}${fresh ? '&fresh=true' : ''}`);
+      const data = res.ok && (await res.json());
+      if (data && wantedHours.current === hours) setOverview(data);
+    } catch {
+      // the notice of the lost connection is already on screen
     } finally {
       setOverviewLoading(false);
     }
@@ -418,7 +380,6 @@ export default function App() {
     if (finding.tab === 'flows') setFlowFilter({ ...FLOW_FILTER, ip: finding.ip || '' });
     if (finding.tab === 'syslogs') {
       setSyslogSeverity('4');
-      fetchSyslogs('4');
     }
     setTab(finding.tab);
   };
@@ -492,8 +453,7 @@ export default function App() {
         await fetchConfigHistory(selectedSwitch.id);
         fetchRecentChanges();
       } else {
-        const err = await res.json();
-        pushToast(`Erro ao capturar configuração: ${err.detail}`, 'error');
+        pushToast(await errorText(res, 'Erro ao capturar a configuração.'), 'error');
       }
     } finally {
       setCapturingConfig(false);
@@ -534,265 +494,40 @@ export default function App() {
 
   const unreadChangesCount = recentChanges.filter((c) => !seenChangeIds.includes(c.snapshot_id)).length;
 
-  // ---------- Manual topology ----------
-
-  const fetchManualDiagrams = async () => {
-    const res = await authFetch(`${API}/manual-topology`);
-    if (res.ok) setManualDiagrams(await res.json());
-  };
-
-  const fetchDiagramDetail = async (id) => {
-    const res = await authFetch(`${API}/manual-topology/${id}`);
-    if (res.ok) setDiagramDetail(await res.json());
-  };
-
-  const handleSelectDiagram = (id) => {
-    setSelectedDiagramId(id);
-    setConnectMode(false);
-    setConnectFromId(null);
-    fetchDiagramDetail(id);
-  };
-
-  const handleCreateDiagram = async (e) => {
-    e.preventDefault();
-    if (!newDiagramName.trim()) return;
-    const res = await authFetch(`${API}/manual-topology`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newDiagramName.trim() }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setNewDiagramName('');
-      await fetchManualDiagrams();
-      handleSelectDiagram(data.id);
-      pushToast('Topologia manual criada.', 'success');
-    } else {
-      pushToast('Erro ao criar topologia manual.', 'error');
-    }
-  };
-
-  const handleDeleteDiagram = async (id) => {
-    if (!confirm('Remover esta topologia manual, incluindo imagem, elementos e conexões?')) return;
-    const res = await authFetch(`${API}/manual-topology/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      if (selectedDiagramId === id) {
-        setSelectedDiagramId(null);
-        setDiagramDetail(null);
-      }
-      fetchManualDiagrams();
-      pushToast('Topologia manual removida.', 'success');
-    }
-  };
-
-  const handleUploadBackground = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !selectedDiagramId) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    const res = await authFetch(`${API}/manual-topology/${selectedDiagramId}/background`, {
-      method: 'POST',
-      body: fd,
-    });
-    if (res.ok) {
-      pushToast('Imagem de fundo atualizada.', 'success');
-      fetchDiagramDetail(selectedDiagramId);
-    } else {
-      const err = await res.json().catch(() => ({}));
-      pushToast(err.detail || 'Erro ao enviar imagem', 'error');
-    }
-  };
-
-  const handleAddNode = async (e) => {
-    e.preventDefault();
-    if (!selectedDiagramId) return;
-    const fromSwitch = addNodeForm.switch_id ? switches.find((s) => s.id === Number(addNodeForm.switch_id)) : null;
-    const label = fromSwitch ? fromSwitch.name : addNodeForm.label.trim();
-    if (!label) return;
-    const payload = {
-      switch_id: fromSwitch ? fromSwitch.id : null,
-      label,
-      icon: fromSwitch ? 'switch' : addNodeForm.icon,
-      x: 50,
-      y: 50,
-    };
-    const res = await authFetch(`${API}/manual-topology/${selectedDiagramId}/nodes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      setAddNodeForm({ switch_id: '', label: '', icon: 'generic' });
-      fetchDiagramDetail(selectedDiagramId);
-    } else {
-      pushToast('Erro ao adicionar elemento.', 'error');
-    }
-  };
-
-  const handleUpdateNodePosition = async (nodeId, x, y) => {
-    await authFetch(`${API}/manual-topology/${selectedDiagramId}/nodes/${nodeId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ x, y }),
-    });
-  };
-
-  const handleDeleteNode = async (nodeId) => {
-    const res = await authFetch(`${API}/manual-topology/${selectedDiagramId}/nodes/${nodeId}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) fetchDiagramDetail(selectedDiagramId);
-  };
-
-  const handleDeleteEdge = async (edgeId) => {
-    const res = await authFetch(`${API}/manual-topology/${selectedDiagramId}/edges/${edgeId}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) fetchDiagramDetail(selectedDiagramId);
-  };
-
-  const handleNodePointerDown = (e, node) => {
-    if (!isAdmin) return;
-    e.stopPropagation();
-    e.preventDefault();
-    if (connectMode) {
-      if (!connectFromId) {
-        setConnectFromId(node.id);
-      } else if (connectFromId !== node.id) {
-        (async () => {
-          const res = await authFetch(`${API}/manual-topology/${selectedDiagramId}/edges`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ from_node_id: connectFromId, to_node_id: node.id }),
-          });
-          if (res.ok) {
-            fetchDiagramDetail(selectedDiagramId);
-            pushToast('Conexão criada.', 'success');
-          }
-        })();
-        setConnectFromId(null);
-        setConnectMode(false);
-      }
-      return;
-    }
-    setDraggingNodeId(node.id);
-  };
-
-  const handleCanvasPointerMove = (e) => {
-    if (!draggingNodeId || !manualCanvasRef.current) return;
-    const rect = manualCanvasRef.current.getBoundingClientRect();
-    const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
-    const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
-    setDiagramDetail((prev) =>
-      prev ? { ...prev, nodes: prev.nodes.map((n) => (n.id === draggingNodeId ? { ...n, x, y } : n)) } : prev
-    );
-  };
-
-  const handleCanvasPointerUp = () => {
-    if (draggingNodeId) {
-      const node = diagramDetail?.nodes.find((n) => n.id === draggingNodeId);
-      if (node) handleUpdateNodePosition(node.id, node.x, node.y);
-      setDraggingNodeId(null);
-    }
-  };
-
   useEffect(() => {
     if (!token) return;
-    fetchManualDiagrams();
-  }, [token]);
-
-  // ---------- User management ----------
-
-  const fetchUsers = async () => {
-    const res = await authFetch(`${API}/users`);
-    if (res.ok) setUsers(await res.json());
-  };
-
-  const handleCreateUser = async (e) => {
-    e.preventDefault();
-    const res = await authFetch(`${API}/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newUserForm),
-    });
-    if (res.ok) {
-      setNewUserForm({ username: '', password: '', role: 'analyst' });
-      fetchUsers();
-      pushToast('Usuário criado.', 'success');
-    } else {
-      const err = await res.json().catch(() => ({}));
-      const detail = Array.isArray(err.detail)
-        ? err.detail.map((d) => d.msg).join(', ')
-        : err.detail || 'Erro ao criar usuário.';
-      pushToast(detail, 'error');
-    }
-  };
-
-  const handleDeleteUser = async (userId) => {
-    if (!confirm('Remover este usuário?')) return;
-    const res = await authFetch(`${API}/users/${userId}`, { method: 'DELETE' });
-    if (res.ok) {
-      fetchUsers();
-      pushToast('Usuário removido.', 'success');
-    } else {
-      const err = await res.json().catch(() => ({}));
-      pushToast(err.detail || 'Erro ao remover usuário.', 'error');
-    }
-  };
-
-  useEffect(() => {
-    if (!token || !isAdmin) return;
-    fetchUsers();
+    Promise.all([fetchSites(), fetchSwitches(), fetchStatusSummary(), fetchTopology(), fetchRecentChanges()]).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, isAdmin]);
-
-  useEffect(() => {
-    if (!token) return;
-    fetchSites();
-    fetchSwitches();
-    fetchStatusSummary();
-    fetchTopology();
-    fetchSyslogs();
-    fetchRecentChanges();
-    fetchAppLogs();
   }, [token]);
 
   useEffect(() => {
     if (!token) return;
-    fetchOverview(overviewHours);
-    const timer = setInterval(() => fetchOverview(overviewHours), 60000);
+    fetchOverview();
+    const timer = setInterval(() => fetchOverview(), 60000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, overviewHours]);
 
   useEffect(() => {
     if (!token) return;
-    const timer = setInterval(() => {
-      fetchAppLogs();
-    }, 30000);
-    return () => clearInterval(timer);
+    fetchSwitches().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, appLogsLevel]);
-
-  useEffect(() => {
-    if (!token) return;
-    fetchSwitches();
   }, [selectedSiteId]);
 
   useEffect(() => {
     if (!token || !pollingActive) return;
     const timer = setInterval(() => {
-      fetchStatusSummary();
-      fetchOverview();
+      if (document.hidden) return;
+      Promise.all([fetchStatusSummary(), fetchSwitches(), fetchOverview()]).catch(() => {});
     }, 15000);
     return () => clearInterval(timer);
-  }, [token, pollingActive]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, pollingActive, overviewHours, selectedSiteId]);
 
   useEffect(() => {
     if (!token) return;
     const timer = setInterval(() => {
-      fetchRecentChanges();
+      fetchRecentChanges().catch(() => {});
     }, 60000);
     return () => clearInterval(timer);
   }, [token, seenChangeIds]);
@@ -817,7 +552,7 @@ export default function App() {
       fetchSites();
       pushToast('Localidade criada com sucesso.', 'success');
     } else {
-      pushToast('Erro ao criar localidade.', 'error');
+      pushToast(await errorText(res, 'Erro ao criar localidade.'), 'error');
     }
   };
 
@@ -896,11 +631,10 @@ export default function App() {
         closeSwitchModal();
         fetchSwitches();
         fetchStatusSummary();
-        fetchOverview();
+        fetchOverview(true);
         pushToast(`Switch clonado de ${cloneSource.name} com sucesso.`, 'success');
       } else {
-        const err = await res.json().catch(() => ({ detail: 'Erro ao clonar switch' }));
-        pushToast(err.detail || 'Erro ao clonar switch', 'error');
+        pushToast(await errorText(res, 'Erro ao clonar switch'), 'error');
       }
       return;
     }
@@ -918,12 +652,11 @@ export default function App() {
         closeSwitchModal();
         fetchSwitches();
         fetchStatusSummary();
-        fetchOverview();
+        fetchOverview(true);
         if (selectedSwitch?.id === editingSwitchId) fetchSwitchDetail(editingSwitchId);
         pushToast('Switch atualizado com sucesso.', 'success');
       } else {
-        const err = await res.json().catch(() => ({ detail: 'Erro ao atualizar switch' }));
-        pushToast(err.detail || 'Erro ao atualizar switch', 'error');
+        pushToast(await errorText(res, 'Erro ao atualizar switch'), 'error');
       }
       return;
     }
@@ -941,23 +674,24 @@ export default function App() {
       closeSwitchModal();
       fetchSwitches();
       fetchStatusSummary();
-      fetchOverview();
+      fetchOverview(true);
       pushToast('Switch cadastrado com sucesso.', 'success');
     } else {
-      const err = await res.json().catch(() => ({ detail: 'Erro ao cadastrar switch' }));
-      pushToast(err.detail || 'Erro ao cadastrar switch', 'error');
+      pushToast(await errorText(res, 'Erro ao cadastrar switch'), 'error');
     }
   };
 
   const handleDeleteSwitch = async (id) => {
-    if (!confirm('Remover este switch?')) return;
+    if (!confirm('Remover este switch? O histórico de ping, portas e versões de configuração dele também será apagado.')) return;
     const res = await authFetch(`${API}/switches/${id}`, { method: 'DELETE' });
     if (res.ok) {
       if (selectedSwitch?.id === id) setSelectedSwitch(null);
       fetchSwitches();
       fetchStatusSummary();
-      fetchOverview();
+      fetchOverview(true);
       pushToast('Switch removido.', 'success');
+    } else {
+      pushToast(await errorText(res, 'Erro ao remover o switch.'), 'error');
     }
   };
 
@@ -968,7 +702,7 @@ export default function App() {
       await fetchStatusSummary();
       await fetchTopology();
       await fetchRecentChanges();
-      await fetchManualDiagrams();
+      fetchOverview(true);
       pushToast('Ambiente de demonstração carregado.', 'success');
     }
   };
@@ -978,8 +712,7 @@ export default function App() {
     try {
       const res = await authFetch(`${API}/switches/${id}/collect`, { method: 'POST' });
       if (!res.ok) {
-        const err = await res.json();
-        pushToast(`Erro na coleta: ${err.detail}`, 'error');
+        pushToast(await errorText(res, 'Erro na coleta.'), 'error');
       } else {
         await fetchSwitches();
         await fetchStatusSummary();
@@ -987,42 +720,11 @@ export default function App() {
         if (selectedSwitch?.id === id) await fetchSwitchDetail(id);
         pushToast('Coleta concluída com sucesso.', 'success');
       }
+    } catch {
+      pushToast('Sem conexão com o servidor.', 'error');
     } finally {
       setCollectingId(null);
     }
-  };
-
-  const handleMacSearch = async (e) => {
-    e.preventDefault();
-    if (macQuery.trim().length < 2) return;
-    const res = await authFetch(`${API}/switches/macs/search?q=${encodeURIComponent(macQuery)}`);
-    if (res.ok) setMacResults(await res.json());
-  };
-
-  const handleSyslogUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    const res = await authFetch(`${API}/syslogs/upload`, { method: 'POST', body: fd });
-    if (res.ok) {
-      fetchSyslogs();
-      pushToast('Arquivo de log importado.', 'success');
-    }
-  };
-
-  const logSourceLabel = (source) => {
-    const labels = {
-      collector: 'Coleta SSH/Telnet',
-      config_capture: 'Captura de Config (manual)',
-      config_snapshot: 'Captura de Config (agendada)',
-      ping_monitor: 'Monitor de Ping',
-      scheduled_collection: 'Coleta Automática',
-      cleanup: 'Limpeza de Dados',
-      syslog_correlation: 'Correlação de Syslog',
-      port_live_detail: 'Detalhe de Porta',
-    };
-    return labels[source] || source;
   };
 
   if (!token) {
@@ -1131,15 +833,15 @@ export default function App() {
   ];
   const criticalCount = overview?.findings.filter((f) => f.severity === 'critical').length || 0;
 
-  const onlineCount = statusSummary.filter((s) => s.status === 'online').length;
-  const totalPorts = statusSummary.reduce((acc, s) => acc + s.total_ports, 0);
-  const upPorts = statusSummary.reduce((acc, s) => acc + s.up_ports, 0);
-
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
       <AmbientBackground enabled={effectsOn} />
       {/* Sidebar */}
-      <aside className={`${tvMode ? 'hidden' : 'flex'} w-60 h-screen sticky top-0 z-20 overflow-y-auto bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 flex-col justify-between p-3 shrink-0`}>
+      {menuOpen && <div className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" onClick={() => setMenuOpen(false)} />}
+      <aside
+        id="menu"
+        className={`${tvMode ? 'hidden' : menuOpen ? 'flex' : 'hidden lg:flex'} w-64 lg:w-60 h-dvh fixed lg:sticky top-0 z-50 lg:z-20 overflow-y-auto bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 flex-col justify-between p-3 shrink-0`}
+      >
         <div>
           <div className="flex items-center gap-3 px-2 py-2 mb-5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
@@ -1158,7 +860,10 @@ export default function App() {
                 {group.items.map(({ id, label, icon: Icon }) => (
                   <button
                     key={id}
-                    onClick={() => setTab(id)}
+                    onClick={() => {
+                      setTab(id);
+                      setMenuOpen(false);
+                    }}
                     aria-current={tab === id ? 'page' : undefined}
                     className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-full text-[13px] font-medium transition ${
                       tab === id
@@ -1190,9 +895,12 @@ export default function App() {
               </div>
             </div>
           </div>
+          <button onClick={() => setPasswordOpen(true)} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+            <KeyRound className="w-3.5 h-3.5" /> Trocar senha
+          </button>
           <button
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition"
           >
             <LogOut className="w-3.5 h-3.5" /> Sair
           </button>
@@ -1208,6 +916,8 @@ export default function App() {
             page={currentGroup.items.find((i) => i.id === tab).label}
             criticalCount={criticalCount}
             onAlerts={() => setTab('briefing')}
+            onMenu={() => setMenuOpen(true)}
+            menuOpen={menuOpen}
             onSearch={() => setPaletteOpen(true)}
             changes={recentChanges}
             unread={unreadChangesCount}
@@ -1220,86 +930,15 @@ export default function App() {
             onToggleTheme={toggleTheme}
           />
         )}
-      <main className="p-5 lg:p-7">
+      {offline && (
+        <p role="status" className="px-5 lg:px-7 py-2 bg-amber-100 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 text-xs font-medium">
+          Sem conexão com o servidor. A tela mostra os últimos dados recebidos e volta a atualizar sozinha.
+        </p>
+      )}
+      <main className="p-4 sm:p-5 lg:p-7">
         <div className="max-w-[1680px] mx-auto">
-        {tab === 'status' && (
-          <div key="status" className="space-y-6 animate-view">
-            <PageHeader
-              icon={Activity}
-              title="Status & Polling"
-              subtitle={`Monitoramento periódico dos switches • Última atualização: ${lastPoll || '-'}`}
-            >
-              <button
-                onClick={() => setPollingActive(!pollingActive)}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
-                  pollingActive ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${pollingActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                {pollingActive ? 'Polling Ativo (15s)' : 'Polling Pausado'}
-              </button>
-              <button onClick={fetchStatusSummary} className={BTN.primary}>
-                <RefreshCw className="w-3.5 h-3.5" /> Atualizar
-              </button>
-            </PageHeader>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <StatPill label="Total de Switches" value={statusSummary.length} />
-              <StatPill label="Online" value={onlineCount} accent="text-emerald-600 dark:text-emerald-400" glow="var(--viz-good)" />
-              <StatPill glow="var(--viz-1)" label="Portas Ativas" value={`${upPorts} / ${totalPorts}`} />
-              <StatPill glow="var(--viz-4)" label="Localidades" value={sites.length} />
-            </div>
-
-            <div className={`${CARD} overflow-hidden`}>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 uppercase tracking-wide text-[10px]">
-                  <tr>
-                    <th className="p-3.5 font-semibold">Switch</th>
-                    <th className="p-3.5 font-semibold">Localidade</th>
-                    <th className="p-3.5 font-semibold">IP</th>
-                    <th className="p-3.5 font-semibold">Status</th>
-                    <th className="p-3.5 font-semibold">Portas Up</th>
-                    <th className="p-3.5 font-semibold">Uplinks</th>
-                    <th className="p-3.5 font-semibold">MACs</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                  {statusSummary.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40 transition">
-                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-50">{s.name}</td>
-                      <td className="p-3.5">
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 font-medium">
-                          {s.site_name}
-                        </span>
-                      </td>
-                      <td className="p-3.5 font-mono text-slate-600 dark:text-slate-300">{s.ip_address}</td>
-                      <td className="p-3.5">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium ${
-                            s.status === 'online' ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          <StatusDot online={s.status === 'online'} />
-                          {s.status}
-                        </span>
-                      </td>
-                      <td className="p-3.5">{s.up_ports} / {s.total_ports}</td>
-                      <td className="p-3.5">{s.uplinks}</td>
-                      <td className="p-3.5">{s.macs}</td>
-                    </tr>
-                  ))}
-                  {statusSummary.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
-                        Nenhum switch cadastrado ainda.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        <ErrorBoundary key={tab}>
+        {tab === 'status' && <StatusView summary={statusSummary} sites={sites} lastPoll={lastPoll} polling={pollingActive} onPolling={setPollingActive} onRefresh={fetchStatusSummary} />}
 
         {tab === 'briefing' && (
           <Dashboard
@@ -1308,7 +947,7 @@ export default function App() {
             hours={overviewHours}
             onHours={setOverviewHours}
             loading={overviewLoading}
-            onRefresh={() => fetchOverview()}
+            onRefresh={() => fetchOverview(true)}
             tvMode={tvMode}
             onToggleTv={toggleTvMode}
             onOpenFinding={openFinding}
@@ -1439,8 +1078,8 @@ export default function App() {
                 ))}
                 {switches.length === 0 && (
                   <div className="text-xs text-slate-500 dark:text-slate-400 text-center py-8 px-4 bg-white dark:bg-slate-800 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 space-y-3">
-                    <div>Nenhum switch nesta localidade.</div>
-                    {isAdmin && (
+                    <div>{selectedSiteId === 'all' ? 'Nenhum switch cadastrado.' : 'Nenhum switch nesta localidade.'}</div>
+                    {isAdmin && selectedSiteId === 'all' && (
                       <button onClick={handleSeedDemo} className={BTN.secondary + ' mx-auto'}>
                         Carregar Demo Enterprise
                       </button>
@@ -1837,462 +1476,13 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'topology' && (
-          <div key="topology" className="space-y-6 animate-view">
-            <PageHeader
-              icon={GitBranch}
-              title="Topologia Automática & Uplinks"
-              subtitle="Mapeamento automático de vizinhos CDP/LLDP: uplinks entre switches e telefones/estações conectados"
-            />
+        {tab === 'topology' && <TopologyView topology={topology} switches={overview?.switches || []} onOpenSwitch={openSwitch} />}
 
-            {topology.nodes.length > 0 && <TopologyGraph topology={topology} switches={overview?.switches || []} onOpenSwitch={openSwitch} />}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {topology.nodes.map((node) => {
-                const nodeEdges = topology.edges.filter((e) => e.source_id === node.id);
-                return (
-                  <div key={node.id} className={`${CARD} p-4 space-y-3`}>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-bold text-sm text-slate-900 dark:text-slate-50">{node.name}</div>
-                        <div className="text-xs font-mono text-slate-500 dark:text-slate-400">{node.ip_address}</div>
-                      </div>
-                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 font-semibold">
-                        {node.site_name}
-                      </span>
-                    </div>
-                    <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-700/60">
-                      <div className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">Conexões / Uplinks</div>
-                      {nodeEdges.length > 0 ? (
-                        nodeEdges.map((edge, idx) => (
-                          <div key={idx} className="text-xs bg-slate-50 dark:bg-slate-700/40 border border-slate-100 dark:border-slate-700/60 rounded-xl px-3 py-2 flex items-center justify-between">
-                            <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{edge.local_port}</span>
-                            <span className="text-emerald-500">→</span>
-                            <span className="font-medium text-slate-900 dark:text-slate-50 truncate max-w-[140px]">
-                              {edge.target_device} ({edge.remote_port})
-                            </span>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="text-xs text-slate-400 dark:text-slate-500 italic">Nenhum uplink mapeado</div>
-                      )}
-                    </div>
-                    {node.connected_devices?.length > 0 && (
-                      <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-700/60">
-                        <div className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">
-                          Telefones & Estações ({node.connected_devices.length})
-                        </div>
-                        <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
-                          {node.connected_devices.map((dev, idx) => {
-                            const DevIcon = dev.device_type === 'phone' ? Phone : Monitor;
-                            return (
-                              <div
-                                key={idx}
-                                className="text-[11px] flex items-center gap-2 bg-slate-50 dark:bg-slate-700/40 border border-slate-100 dark:border-slate-700/60 rounded-lg px-2.5 py-1.5"
-                              >
-                                <DevIcon className={`w-3.5 h-3.5 shrink-0 ${dev.device_type === 'phone' ? 'text-cyan-600' : 'text-violet-600'}`} />
-                                <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 shrink-0">{dev.port_name}</span>
-                                <span className="text-slate-600 dark:text-slate-300 truncate">{dev.device_name || '-'}</span>
-                                {dev.device_ip && (
-                                  <span className="ml-auto font-mono text-slate-400 dark:text-slate-500 shrink-0">{dev.device_ip}</span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {tab === 'manual-topology' && <ManualTopologyView authFetch={authFetch} isAdmin={isAdmin} switches={switches} pushToast={pushToast} />}
 
-        {tab === 'manual-topology' && (
-          <div key="manual-topology" className="space-y-5 animate-view">
-            <PageHeader
-              icon={Map}
-              title="Topologia Manual"
-              subtitle="Documente a rede do seu jeito: suba a planta do local e posicione switches e dispositivos manualmente"
-            />
+        {tab === 'macs' && <MacsView authFetch={authFetch} pushToast={pushToast} />}
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="space-y-3">
-                {isAdmin && (
-                  <form onSubmit={handleCreateDiagram} className={`${CARD} p-3 flex gap-2`}>
-                    <input
-                      value={newDiagramName}
-                      onChange={(e) => setNewDiagramName(e.target.value)}
-                      placeholder="Nome da topologia (ex: Planta Hospital)"
-                      className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs"
-                    />
-                    <button type="submit" className={BTN.primary}>
-                      <Plus className="w-3.5 h-3.5" /> Nova
-                    </button>
-                  </form>
-                )}
-
-                <div className="space-y-2">
-                  {manualDiagrams.map((d) => (
-                    <div
-                      key={d.id}
-                      onClick={() => handleSelectDiagram(d.id)}
-                      className={`nt-card p-3.5 rounded-2xl border cursor-pointer transition-all duration-150 flex items-center gap-3 ${
-                        selectedDiagramId === d.id
-                          ? 'bg-emerald-50 dark:bg-[#12302f] border-emerald-400 dark:border-emerald-500/60 ring-1 ring-emerald-300 dark:ring-emerald-500/30'
-                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/30'
-                      }`}
-                    >
-                      <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
-                        {d.background_image_url ? (
-                          <DiagramThumb diagram={d} authFetch={authFetch} />
-                        ) : (
-                          <Map className="w-4 h-4 text-slate-400" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-50 truncate">{d.name}</div>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500">
-                          Atualizado em {new Date(d.updated_at + 'Z').toLocaleDateString('pt-BR')}
-                        </div>
-                      </div>
-                      {isAdmin && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteDiagram(d.id);
-                          }}
-                          className="text-rose-500 hover:text-rose-700 shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  {manualDiagrams.length === 0 && (
-                    <div className="text-xs text-slate-500 dark:text-slate-400 text-center py-8 px-4 bg-white dark:bg-slate-800 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
-                      Nenhuma topologia manual criada ainda.
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="lg:col-span-2">
-                {diagramDetail ? (
-                  <div className={`${CARD} p-4 space-y-3`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">{diagramDetail.name}</h3>
-                      {isAdmin && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <label className={BTN.ghost + ' cursor-pointer'}>
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            {diagramDetail.background_image_url ? 'Trocar Imagem' : 'Enviar Imagem'}
-                            <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" onChange={handleUploadBackground} className="hidden" />
-                          </label>
-                          <button
-                            onClick={() => {
-                              setConnectMode((v) => !v);
-                              setConnectFromId(null);
-                            }}
-                            className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
-                              connectMode
-                                ? 'bg-amber-500 text-white border-amber-500'
-                                : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            <Link2 className="w-3.5 h-3.5" />
-                            {connectMode ? (connectFromId ? 'Clique no destino...' : 'Clique na origem...') : 'Conectar'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {isAdmin && (
-                      <form onSubmit={handleAddNode} className="flex flex-wrap items-center gap-2 bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5">
-                        <select
-                          value={addNodeForm.switch_id}
-                          onChange={(e) => setAddNodeForm({ ...addNodeForm, switch_id: e.target.value })}
-                          className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="">+ Elemento genérico...</option>
-                          {switches.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              Switch: {s.name}
-                            </option>
-                          ))}
-                        </select>
-                        {!addNodeForm.switch_id && (
-                          <>
-                            <input
-                              value={addNodeForm.label}
-                              onChange={(e) => setAddNodeForm({ ...addNodeForm, label: e.target.value })}
-                              placeholder="Rótulo (ex: Telefone Recepção)"
-                              className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs flex-1 min-w-[140px]"
-                            />
-                            <select
-                              value={addNodeForm.icon}
-                              onChange={(e) => setAddNodeForm({ ...addNodeForm, icon: e.target.value })}
-                              className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
-                            >
-                              <option value="generic">Genérico</option>
-                              <option value="phone">Telefone</option>
-                              <option value="pc">Estação/PC</option>
-                              <option value="server">Servidor</option>
-                              <option value="router">Roteador</option>
-                              <option value="ap">Access Point</option>
-                            </select>
-                          </>
-                        )}
-                        <button type="submit" className={BTN.secondary}>
-                          <Plus className="w-3.5 h-3.5" /> Adicionar
-                        </button>
-                      </form>
-                    )}
-
-                    <div
-                      ref={manualCanvasRef}
-                      onPointerMove={handleCanvasPointerMove}
-                      onPointerUp={handleCanvasPointerUp}
-                      onPointerLeave={handleCanvasPointerUp}
-                      style={{
-                        aspectRatio: '16 / 9',
-                        backgroundImage: diagramImage ? `url(${diagramImage})` : undefined,
-                        backgroundSize: 'cover',
-                        backgroundPosition: 'center',
-                      }}
-                      className="relative w-full rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-900"
-                    >
-                      <svg className="absolute inset-0 w-full h-full pointer-events-none">
-                        {diagramDetail.edges.map((edge) => {
-                          const from = diagramDetail.nodes.find((n) => n.id === edge.from_node_id);
-                          const to = diagramDetail.nodes.find((n) => n.id === edge.to_node_id);
-                          if (!from || !to) return null;
-                          return (
-                            <line
-                              key={edge.id}
-                              x1={`${from.x}%`}
-                              y1={`${from.y}%`}
-                              x2={`${to.x}%`}
-                              y2={`${to.y}%`}
-                              stroke="#10b981"
-                              strokeWidth="2.5"
-                            />
-                          );
-                        })}
-                      </svg>
-
-                      {diagramDetail.nodes.map((node) => {
-                        const NodeIcon = MANUAL_NODE_ICONS[node.icon] || Box;
-                        return (
-                          <div
-                            key={node.id}
-                            onPointerDown={(e) => handleNodePointerDown(e, node)}
-                            style={{ left: `${node.x}%`, top: `${node.y}%`, touchAction: 'none' }}
-                            className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 select-none group ${
-                              isAdmin ? (connectMode ? 'cursor-pointer' : 'cursor-move') : ''
-                            }`}
-                          >
-                            <div
-                              className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md ${
-                                connectFromId === node.id ? 'ring-2 ring-amber-400' : ''
-                              }`}
-                              style={{ backgroundColor: node.color }}
-                            >
-                              <NodeIcon className="w-5 h-5" />
-                            </div>
-                            <span className="text-[10px] font-semibold bg-white/90 dark:bg-slate-800/90 px-1.5 py-0.5 rounded shadow-sm text-slate-800 dark:text-slate-100 whitespace-nowrap max-w-[110px] truncate">
-                              {node.label}
-                            </span>
-                            {isAdmin && !connectMode && (
-                              <button
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteNode(node.id);
-                                }}
-                                className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
-                              >
-                                <X className="w-2.5 h-2.5" />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-
-                      {diagramDetail.nodes.length === 0 && (
-                        <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500 text-center px-6">
-                          {isAdmin
-                            ? 'Envie uma imagem de fundo (opcional) e adicione elementos acima para começar.'
-                            : 'Esta topologia ainda não possui elementos.'}
-                        </div>
-                      )}
-                    </div>
-
-                    {diagramDetail.edges.length > 0 && isAdmin && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {diagramDetail.edges.map((edge) => {
-                          const from = diagramDetail.nodes.find((n) => n.id === edge.from_node_id);
-                          const to = diagramDetail.nodes.find((n) => n.id === edge.to_node_id);
-                          return (
-                            <span
-                              key={edge.id}
-                              className="inline-flex items-center gap-1.5 text-[11px] bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-full pl-2.5 pr-1.5 py-1"
-                            >
-                              {from?.label || '?'} ↔ {to?.label || '?'}
-                              <button onClick={() => handleDeleteEdge(edge.id)} className="text-rose-500 hover:text-rose-700">
-                                <X className="w-3 h-3" />
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="h-64 flex items-center justify-center text-sm text-slate-400 bg-white dark:bg-slate-800 border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
-                    Selecione ou crie uma topologia manual para começar a documentar.
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === 'macs' && (
-          <div key="macs" className="space-y-4 animate-view">
-            <PageHeader icon={Search} title="Busca global de MAC" subtitle="Descubra em qual switch e porta um equipamento está ligado" />
-            <form onSubmit={handleMacSearch} className="flex gap-2">
-              <input
-                value={macQuery}
-                onChange={(e) => setMacQuery(e.target.value)}
-                placeholder="Digite parte do MAC address (ex: 0011.2233 ou aa:bb)..."
-                className="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-              />
-              <button type="submit" className={BTN.primary + ' px-5 py-2.5'}>
-                Buscar
-              </button>
-            </form>
-            <div className={`${CARD} overflow-hidden`}>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
-                  <tr>
-                    <th className="p-3.5 font-semibold">Switch</th>
-                    <th className="p-3.5 font-semibold">IP</th>
-                    <th className="p-3.5 font-semibold">MAC</th>
-                    <th className="p-3.5 font-semibold">VLAN</th>
-                    <th className="p-3.5 font-semibold">Porta</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                  {macResults.map((r, i) => (
-                    <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                      <td className="p-3.5 font-semibold">{r.switch_name}</td>
-                      <td className="p-3.5 text-slate-600 dark:text-slate-300 font-mono">{r.switch_ip}</td>
-                      <td className="p-3.5 font-mono text-slate-900 dark:text-slate-50 font-semibold">{r.mac_address}</td>
-                      <td className="p-3.5">{r.vlan_id ?? '-'}</td>
-                      <td className="p-3.5 font-mono">{r.port_name}</td>
-                    </tr>
-                  ))}
-                  {macResults.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
-                        Nenhum resultado. Faça uma busca acima.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {tab === 'syslogs' && (
-          <div key="syslogs" className="space-y-4 animate-view">
-            <PageHeader icon={Terminal} title="Syslogs" subtitle="Mensagens recebidas dos switches" />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <input
-                  value={syslogSearch}
-                  onChange={(e) => setSyslogSearch(e.target.value)}
-                  placeholder="Filtrar mensagens..."
-                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-                <select
-                  value={syslogSeverity}
-                  onChange={(e) => {
-                    setSyslogSeverity(e.target.value);
-                    fetchSyslogs(e.target.value);
-                  }}
-                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
-                >
-                  <option value="">Todas as severidades</option>
-                  <option value="3">Erros e críticos</option>
-                  <option value="4">Avisos ou piores</option>
-                </select>
-                <button onClick={() => fetchSyslogs()} className={BTN.secondary}>
-                  Atualizar
-                </button>
-              </div>
-              {isAdmin && (
-                <label className={BTN.primary + ' cursor-pointer px-4 py-2'}>
-                  <Upload className="w-4 h-4" />
-                  Importar .log
-                  <input type="file" accept=".log,.txt" onChange={handleSyslogUpload} className="hidden" />
-                </label>
-              )}
-            </div>
-
-            {syslogStats && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <StatPill label="Total de Eventos" value={syslogStats.total} />
-                {Object.entries(syslogStats.by_severity).slice(0, 3).map(([sev, cnt]) => (
-                  <StatPill key={sev} label={sev} value={cnt} glow={['EMERG', 'ALERT', 'CRIT', 'ERR'].includes(sev) ? 'var(--viz-critical)' : sev === 'WARN' ? 'var(--viz-warning)' : 'var(--viz-1)'} />
-                ))}
-              </div>
-            )}
-
-            <div className={`${CARD} overflow-hidden`}>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
-                  <tr>
-                    <th className="p-3.5 font-semibold">Horário</th>
-                    <th className="p-3.5 font-semibold">Severidade</th>
-                    <th className="p-3.5 font-semibold">Origem</th>
-                    <th className="p-3.5 font-semibold">Mnemonic</th>
-                    <th className="p-3.5 font-semibold">Mensagem</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                  {syslogs.map((l) => (
-                    <tr key={l.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                      <td className="p-3.5 whitespace-nowrap tabular-nums text-slate-500 dark:text-slate-400">
-                        {new Date(l.received_at + 'Z').toLocaleString('pt-BR')}
-                      </td>
-                      <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${severityClass(l.severity_label)}`}>
-                          {l.severity_label}
-                        </span>
-                      </td>
-                      <td className="p-3.5 whitespace-nowrap">
-                        <div className="font-semibold text-slate-800 dark:text-slate-100">{l.switch_name || 'Não cadastrado'}</div>
-                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{l.source_ip}</div>
-                      </td>
-                      <td className="p-3.5 font-mono text-emerald-700 font-semibold">{l.mnemonic || '-'}</td>
-                      <td className="p-3.5 text-slate-800 dark:text-slate-100">{l.message}</td>
-                    </tr>
-                  ))}
-                  {syslogs.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
-                        Nenhum evento de syslog ainda.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        {tab === 'syslogs' && <SyslogsView authFetch={authFetch} isAdmin={isAdmin} pushToast={pushToast} severity={syslogSeverity} onSeverity={setSyslogSeverity} />}
 
         {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} sites={sites} filter={flowFilter} onFilter={setFlowFilter} />}
 
@@ -2323,171 +1513,15 @@ export default function App() {
 
         {tab === 'automation' && <AutomationView authFetch={authFetch} isAdmin={isAdmin} />}
 
-        {tab === 'app-logs' && (
-          <div key="app-logs" className="space-y-4 animate-view">
-            <PageHeader icon={ScrollText} title="Logs da aplicação" subtitle="Coletas, capturas e tarefas executadas pelo NetTools" />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                {['', 'error', 'warning', 'info'].map((lvl) => (
-                  <button
-                    key={lvl || 'all'}
-                    onClick={() => {
-                      setAppLogsLevel(lvl);
-                      fetchAppLogs(lvl);
-                    }}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
-                      appLogsLevel === lvl
-                        ? 'pill-active text-white'
-                        : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    {lvl === '' ? 'Todos' : lvl === 'error' ? 'Erros' : lvl === 'warning' ? 'Avisos' : 'Info'}
-                  </button>
-                ))}
-              </div>
-              <button onClick={() => fetchAppLogs()} className={BTN.secondary}>
-                <RefreshCw className="w-3.5 h-3.5" />
-                Atualizar
-              </button>
-            </div>
+        {tab === 'app-logs' && <AppLogsView authFetch={authFetch} />}
 
-            <div className={`${CARD} overflow-hidden`}>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
-                  <tr>
-                    <th className="p-3.5 font-semibold">Nível</th>
-                    <th className="p-3.5 font-semibold">Data/Hora</th>
-                    <th className="p-3.5 font-semibold">Origem</th>
-                    <th className="p-3.5 font-semibold">Switch</th>
-                    <th className="p-3.5 font-semibold">Mensagem</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                  {appLogs.map((l) => (
-                    <tr key={l.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                      <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${logLevelClass(l.level)}`}>
-                          {l.level === 'error' ? 'ERRO' : l.level === 'warning' ? 'AVISO' : 'INFO'}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                        {new Date(l.created_at + 'Z').toLocaleString('pt-BR')}
-                      </td>
-                      <td className="p-3.5 text-slate-600 dark:text-slate-300">{logSourceLabel(l.source)}</td>
-                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-50">{l.switch_name || '-'}</td>
-                      <td className="p-3.5 text-slate-800 dark:text-slate-100">{l.message}</td>
-                    </tr>
-                  ))}
-                  {appLogs.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs">
-                        Nenhum evento registrado ainda.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {tab === 'users' && isAdmin && (
-          <div key="users" className="space-y-5 animate-view">
-            <PageHeader
-              icon={UserCog}
-              title="Usuários"
-              subtitle="Crie acessos administrativos ou somente-leitura: usuários somente-leitura podem ver switches, topologia e syslogs, mas não editar, adicionar ou remover nada"
-            />
-
-            <form onSubmit={handleCreateUser} className={`${CARD} p-4 flex flex-wrap items-end gap-3`}>
-              <div className="flex-1 min-w-[160px]">
-                <label className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">Usuário</label>
-                <input
-                  required
-                  value={newUserForm.username}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, username: e.target.value })}
-                  placeholder="ex: joao.silva"
-                  className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm mt-1"
-                />
-              </div>
-              <div className="flex-1 min-w-[160px]">
-                <label className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">Senha</label>
-                <input
-                  required
-                  type="password"
-                  minLength={8}
-                  value={newUserForm.password}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                  placeholder="mínimo 8 caracteres"
-                  className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm mt-1"
-                />
-              </div>
-              <div className="min-w-[180px]">
-                <label className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">Perfil</label>
-                <select
-                  value={newUserForm.role}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })}
-                  className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm mt-1"
-                >
-                  <option value="analyst">Somente Leitura</option>
-                  <option value="admin">Administrador</option>
-                </select>
-              </div>
-              <button type="submit" className={BTN.primary}>
-                <Plus className="w-3.5 h-3.5" /> Criar Usuário
-              </button>
-            </form>
-
-            <div className={`${CARD} overflow-hidden`}>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-700/60 text-left text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">
-                    <th className="px-4 py-3">Usuário</th>
-                    <th className="px-4 py-3">Perfil</th>
-                    <th className="px-4 py-3">Criado em</th>
-                    <th className="px-4 py-3"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                  {users.map((u) => (
-                    <tr key={u.id}>
-                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-50">{u.username}</td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${
-                            u.role === 'admin'
-                              ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-100 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {u.role === 'admin' ? 'Administrador' : 'Somente Leitura'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
-                        {new Date(u.created_at + 'Z').toLocaleDateString('pt-BR')}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button onClick={() => handleDeleteUser(u.id)} className="text-rose-500 hover:text-rose-700">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {users.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="px-4 py-8 text-center text-slate-400 dark:text-slate-500 text-xs">
-                        Nenhum usuário encontrado.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        {tab === 'users' && isAdmin && <UsersView authFetch={authFetch} me={user} pushToast={pushToast} />}
+        </ErrorBoundary>
         </div>
       </main>
       </div>
+
+      {passwordOpen && <PasswordDialog authFetch={authFetch} onSession={openSession} pushToast={pushToast} onClose={() => setPasswordOpen(false)} />}
 
       {paletteOpen && <CommandPalette items={paletteItems} onClose={() => setPaletteOpen(false)} />}
 

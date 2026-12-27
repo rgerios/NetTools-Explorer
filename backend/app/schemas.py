@@ -1,7 +1,33 @@
+import re
 from datetime import date, datetime
-from typing import Literal, Optional
+from ipaddress import ip_address
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _password(value: str) -> str:
+    if len(value.encode()) > 72 or "\x00" in value:
+        raise ValueError("a senha passa do limite de 72 bytes (letras com acento contam em dobro)")
+    return value
+
+
+def _host(value: str) -> str:
+    """Reaches the ping command and SSH, so it has to be an address and nothing else."""
+    value = value.strip()
+    try:
+        return str(ip_address(value))
+    except ValueError:
+        if re.fullmatch(r"(?!-)[A-Za-z0-9.-]{1,64}", value) and not re.fullmatch(r"[\d.]+", value):
+            return value
+    raise ValueError("informe um IP ou nome de host válido")
+
+
+Password = Annotated[str, Field(min_length=8, max_length=72), AfterValidator(_password)]
+Host = Annotated[str, AfterValidator(_host)]
+Port = Annotated[int, Field(ge=1, le=65535)]
+Name = Annotated[str, Field(min_length=1, max_length=120)]
+Protocol = Literal["ssh", "telnet"]
 
 
 class LoginRequest(BaseModel):
@@ -9,11 +35,21 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class PasswordChange(BaseModel):
+    current: str
+    new: Password
+
+
+class PasswordReset(BaseModel):
+    password: Password
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     username: str
     role: str
+    created_at: datetime
 
 
 class TokenOut(BaseModel):
@@ -37,14 +73,14 @@ class SiteOut(BaseModel):
 
 
 class SwitchBase(BaseModel):
-    name: str
-    ip_address: str
+    name: Name
+    ip_address: Host
     site_id: Optional[int] = None
     vendor: str = "cisco_ios"
     model: Optional[str] = None
     image_url: Optional[str] = None
-    protocol: str = "ssh"
-    port: int = 22
+    protocol: Protocol = "ssh"
+    port: Port = 22
     username: str
     password: str
     enable_secret: Optional[str] = None
@@ -55,23 +91,31 @@ class SwitchCreate(SwitchBase):
 
 
 class SwitchCloneRequest(BaseModel):
-    name: str
-    ip_address: str
+    name: Name
+    ip_address: Host
     site_id: Optional[int] = None
 
 
 class SwitchUpdate(BaseModel):
-    name: Optional[str] = None
-    ip_address: Optional[str] = None
+    name: Optional[Name] = None
+    ip_address: Optional[Host] = None
     site_id: Optional[int] = None
     vendor: Optional[str] = None
     model: Optional[str] = None
     image_url: Optional[str] = None
-    protocol: Optional[str] = None
-    port: Optional[int] = None
+    protocol: Optional[Protocol] = None
+    port: Optional[Port] = None
     username: Optional[str] = None
     password: Optional[str] = None
     enable_secret: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _required_stay(self):
+        """Sending null for one of these means "leave it", there is no switch without them."""
+        self.model_fields_set.difference_update(
+            f for f in ("name", "ip_address", "vendor", "protocol", "port", "username", "password") if getattr(self, f) is None
+        )
+        return self
 
 
 class SwitchPortOut(BaseModel):
@@ -308,7 +352,7 @@ ALLOWED_USER_ROLES = {"admin", "analyst"}
 
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=64)
-    password: str = Field(min_length=8, max_length=128)
+    password: Password
     role: str = "analyst"
 
     @field_validator("role")
@@ -317,14 +361,6 @@ class UserCreate(BaseModel):
         if v not in ALLOWED_USER_ROLES:
             raise ValueError(f"role deve ser um de: {', '.join(sorted(ALLOWED_USER_ROLES))}")
         return v
-
-
-class UserOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    username: str
-    role: str
-    created_at: datetime
 
 
 RetentionDays = Literal[0, 30, 60, 90, 180, 365, 395]

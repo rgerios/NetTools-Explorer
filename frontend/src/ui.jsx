@@ -90,3 +90,11 @@ export function severityClass(label) {
 export function logLevelClass(level) {
   return { error: TONE.bad, warning: TONE.warn }[level] || TONE.neutral;
 }
+
+export function StatusDot({ online }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`w-2 h-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+    </span>
+  );
+}

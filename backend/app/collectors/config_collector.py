@@ -1,12 +1,12 @@
 import hashlib
+import re
 from datetime import date
 from typing import Optional
 
 from netmiko import ConnectHandler
 from sqlalchemy.orm import Session
 
-from app.collectors.switch_collector import _resolve_netmiko_device_type
-from app.crypto import decrypt_secret
+from app.collectors.switch_collector import _build_conn_params
 from app.models import Switch, SwitchConfigSnapshot
 
 
@@ -25,24 +25,24 @@ def _diff_counts(old_text: Optional[str], new_text: str) -> tuple[int, int]:
     return added, removed
 
 
+_REFUSED = re.compile(r"^\s*[%^]?\s*(?:error:?\s*)?(?:invalid input|unrecognized|unknown|incomplete|ambiguous|illegal|command not found|permission denied|authorization failed|not authorized|insufficient)", re.IGNORECASE | re.MULTILINE)
+
+
+def check_config(text: str) -> str:
+    """A refusal of the switch saved as its configuration would show as if
+    everything had been erased."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) < 10 and (not lines or _REFUSED.search(text)):
+        raise RuntimeError(f"o switch não devolveu a configuração: {' '.join(text.split())[:200] or 'resposta vazia'}")
+    return text
+
+
 def fetch_running_config(switch: Switch) -> str:
     """Connect to the switch and retrieve its running configuration."""
-    device_type = _resolve_netmiko_device_type(switch.vendor, switch.protocol)
-    conn_params = {
-        "device_type": device_type,
-        "host": switch.ip_address,
-        "username": switch.username,
-        "password": decrypt_secret(switch.password),
-        "port": switch.port,
-        "timeout": 20,
-    }
-    if switch.enable_secret:
-        conn_params["secret"] = decrypt_secret(switch.enable_secret)
-
-    with ConnectHandler(**conn_params) as conn:
+    with ConnectHandler(**_build_conn_params(switch, timeout=20)) as conn:
         if switch.enable_secret:
             conn.enable()
-        return conn.send_command("show running-config")
+        return check_config(conn.send_command("show running-config"))
 
 
 def capture_switch_config(
@@ -51,7 +51,7 @@ def capture_switch_config(
     """Capture the switch's current config and store (or update) today's
     daily snapshot, flagging whether it changed from the most recent prior day."""
     snapshot_date = snapshot_date or date.today()
-    raw = fetch_running_config(switch)
+    raw = fetch_running_config(switch).replace("\x00", "")
     config_hash = _hash_config(raw)
 
     previous = (

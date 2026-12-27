@@ -13,12 +13,19 @@
 | `./deploy.sh rebuild` | Reconstrói do zero, sem cache |
 | `./deploy.sh down` | Para tudo e mantém os dados |
 | `./deploy.sh list` | Lista as instâncias e as portas |
+| `./deploy.sh password` | Cria uma senha nova para o `admin` |
 
 ## Atualizar
 ```bash
 git pull && ./deploy.sh restart
 ```
 O banco é ajustado sozinho na subida. Faça um backup antes.
+
+Se a aplicação não responder em 2 minutos, o comando termina com erro e mostra as últimas linhas do backend. Os dados ficam preservados.
+
+> Ao atualizar de uma versão anterior à revisão geral, todos precisam entrar de novo uma vez.
+
+As versões das bibliotecas são fixas, para que reconstruir não traga uma versão que não foi testada.
 
 ## Backup
 Guarde sempre **as duas partes**. Sem o `.env`, as senhas dos switches salvas no banco não podem ser lidas.
@@ -76,6 +83,8 @@ Ajustável em **Sistema > Automação**.
 | Logs de firewall | 30 dias |
 | Dependências | 180 dias |
 
+Os logs dos contêineres são limitados a 30 MB cada.
+
 ## Problemas comuns
 
 **A tela parece antiga depois de atualizar.**
@@ -83,6 +92,9 @@ Rode `./deploy.sh rebuild` e aperte Ctrl+Shift+R. Compare a versão no rodapé d
 
 **Os efeitos do mouse não aparecem.**
 Passe o mouse no botão de efeitos, no topo. Ele avisa se o computador pede menos animações, e um clique liga os efeitos.
+
+**Esqueci a senha do admin.**
+Rode `./deploy.sh password` no servidor.
 
 **Um switch acessível aparece offline.**
 Confira se o servidor alcança o IP por ping ou pela porta de SSH/Telnet do cadastro. Use **Ferramentas** para testar a partir do servidor.

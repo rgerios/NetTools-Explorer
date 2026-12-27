@@ -5,7 +5,7 @@ import signal
 from app.config import settings
 from app.firewall.collector import collector as firewalls
 from app.schema import prepare_database
-from app.syslog.server import start_syslog_servers
+from app.syslog.server import start_syslog_servers, writer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("syslog_runner")
@@ -33,8 +33,11 @@ async def main() -> None:
         udp_transport.close()
     if tcp_server:
         tcp_server.close()
-        await tcp_server.wait_closed()
-    firewalls.flush()
+    for flush in (writer.flush, firewalls.flush):
+        try:
+            flush()
+        except Exception:
+            logger.exception("Failed to save what was pending")
 
 
 if __name__ == "__main__":

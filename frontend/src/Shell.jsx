@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, CornerDownLeft, FileDiff, HardDrive, Moon, Network, Router, Search, Server, Shield, Sparkles, Sun, Wifi, X } from 'lucide-react';
+import { Bell, CornerDownLeft, FileDiff, HardDrive, Menu, Moon, Network, Router, Search, Server, Shield, Sparkles, Sun, Wifi, X } from 'lucide-react';
 import { BinaryRain, reducedMotion } from './effects';
 
 const TILES = [
@@ -44,7 +44,7 @@ export function ThemeButton({ theme, onToggle, className = '' }) {
 
 function ChangesPanel({ changes, onSelect, onClose }) {
   return (
-    <div className="absolute top-full right-0 mt-2 w-80 max-h-96 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl animate-view">
+    <div className="absolute top-full right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] max-h-96 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl animate-view">
       <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
         <span className="eyebrow">Mudanças de configuração</span>
         <button onClick={onClose} aria-label="Fechar" className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
@@ -70,23 +70,26 @@ function ChangesPanel({ changes, onSelect, onClose }) {
   );
 }
 
-export function TopBar({ group, page, criticalCount, onAlerts, onSearch, changes, unread, changesOpen, onToggleChanges, onSelectChange, effectsOn, onToggleEffects, theme, onToggleTheme }) {
+export function TopBar({ onMenu, menuOpen, group, page, criticalCount, onAlerts, onSearch, changes, unread, changesOpen, onToggleChanges, onSelectChange, effectsOn, onToggleEffects, theme, onToggleTheme }) {
   const effectsLabel = effectsOn ? 'Desligar efeitos de fundo e do mouse' : `Ligar efeitos de fundo e do mouse${reducedMotion() ? ' (este computador pede menos animações, por isso começam desligados)' : ''}`;
   return (
-    <header className="brand-topline sticky top-0 z-30 h-16 px-5 lg:px-7 flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md">
+    <header className="brand-topline sticky top-0 z-30 h-16 px-3 sm:px-5 lg:px-7 flex items-center gap-1.5 sm:gap-2.5 border-b border-slate-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md">
+      <button onClick={onMenu} className={`${ICON_BTN} lg:hidden shrink-0`} aria-label="Abrir menu" aria-expanded={menuOpen} aria-controls="menu">
+        <Menu className="w-4 h-4" />
+      </button>
       <nav aria-label="Localização" className="mr-auto min-w-0 truncate text-sm">
-        <span className="text-slate-500 dark:text-slate-400">{group}</span>
-        <span className="mx-2 text-slate-300 dark:text-slate-600">/</span>
+        <span className="hidden sm:inline text-slate-500 dark:text-slate-400">{group}</span>
+        <span className="hidden sm:inline mx-2 text-slate-300 dark:text-slate-600">/</span>
         <span className="font-semibold text-slate-900 dark:text-white">{page}</span>
       </nav>
-      <button onClick={onSearch} className="flex items-center gap-2 h-9 px-3.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-500 dark:text-slate-300 hover:border-emerald-400 transition">
-        <Search className="w-3.5 h-3.5" /> Buscar
-        <kbd className="ml-1 px-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-mono">Ctrl K</kbd>
+      <button onClick={onSearch} aria-label="Buscar" className="shrink-0 flex items-center justify-center gap-2 h-9 w-9 sm:w-auto sm:px-3.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-500 dark:text-slate-300 hover:border-emerald-400 transition">
+        <Search className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Buscar</span>
+        <kbd className="hidden md:inline ml-1 px-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-mono">Ctrl K</kbd>
       </button>
       {criticalCount > 0 && (
-        <button onClick={onAlerts} className="flex items-center gap-2 h-9 px-3.5 rounded-full border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-xs font-semibold text-rose-700 dark:text-rose-200 hover:shadow-[0_0_16px_-3px_rgb(244_63_94/0.7)] transition">
+        <button onClick={onAlerts} aria-label={`${criticalCount} ${criticalCount === 1 ? 'problema crítico' : 'problemas críticos'}`} className="shrink-0 flex items-center gap-2 h-9 px-3 sm:px-3.5 rounded-full border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-xs font-semibold text-rose-700 dark:text-rose-200 hover:shadow-[0_0_16px_-3px_rgb(244_63_94/0.7)] transition">
           <span className="glow-dot" style={{ '--c': 'var(--viz-critical)' }} />
-          {criticalCount} {criticalCount === 1 ? 'crítico' : 'críticos'}
+          {criticalCount} <span className="hidden sm:inline">{criticalCount === 1 ? 'crítico' : 'críticos'}</span>
         </button>
       )}
       <div className="relative">
@@ -96,7 +99,7 @@ export function TopBar({ group, page, criticalCount, onAlerts, onSearch, changes
         </button>
         {changesOpen && <ChangesPanel changes={changes} onSelect={onSelectChange} onClose={onToggleChanges} />}
       </div>
-      <button onClick={onToggleEffects} className={`${ICON_BTN} ${effectsOn ? '!text-emerald-600 dark:!text-emerald-300' : ''}`} title={effectsLabel} aria-label={effectsLabel} aria-pressed={effectsOn}>
+      <button onClick={onToggleEffects} className={`${ICON_BTN} hidden sm:grid shrink-0 ${effectsOn ? '!text-emerald-600 dark:!text-emerald-300' : ''}`} title={effectsLabel} aria-label={effectsLabel} aria-pressed={effectsOn}>
         <Sparkles className="w-4 h-4" />
       </button>
       <ThemeButton theme={theme} onToggle={onToggleTheme} />

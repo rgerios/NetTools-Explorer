@@ -17,6 +17,7 @@
 #   ./deploy.sh logs       Follow logs of all services
 #   ./deploy.sh status     Show container status
 #   ./deploy.sh list       List the instances
+#   ./deploy.sh password   Create a new password for the admin user, for who lost it
 #   -i NAME                Act on the instance of one client. Each one has its own
 #                          database, secrets, certificate and ports, in instances/NAME.
 #                          "up" creates it. Without -i, acts on the main instance.
@@ -80,9 +81,12 @@ confirm() {
 
 install_docker_linux() {
   info "Instalando o Docker via script oficial (get.docker.com)... isso vai pedir sua senha de sudo."
-  curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-  sh /tmp/get-docker.sh
-  rm -f /tmp/get-docker.sh
+  # A fixed name in /tmp could be created before us by another user.
+  local script
+  script="$(mktemp)"
+  curl -fsSL https://get.docker.com -o "$script"
+  sh "$script"
+  rm -f "$script"
 
   if command -v systemctl >/dev/null 2>&1; then
     sudo systemctl enable --now docker || true
@@ -328,6 +332,7 @@ EOF
 ensure_env_file() {
   if [ -f "$ENV_FILE" ]; then
     info "Arquivo .env já existe, mantendo valores atuais."
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
     return
   fi
 
@@ -342,7 +347,7 @@ ensure_env_file() {
   fi
 
   warn "Nenhum .env encontrado. Criando um novo com segredos aleatórios fortes..."
-  cp "$ENV_EXAMPLE" "$ENV_FILE"
+  (umask 077 && cp "$ENV_EXAMPLE" "$ENV_FILE")
 
   local jwt_secret switch_key
   jwt_secret="$(generate_secret)"
@@ -380,12 +385,19 @@ ensure_tls_cert() {
   host_ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
   [ -z "$host_ip" ] && host_ip="127.0.0.1"
 
-  openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
+  if ! openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
     -keyout "$CERTS_DIR/privkey.pem" \
     -out "$CERTS_DIR/fullchain.pem" \
     -subj "/CN=nettools-explorer" \
     -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:${host_ip}" \
-    >/dev/null 2>&1
+    >/dev/null 2>"$CERTS_DIR/openssl.log"; then
+    error "Não foi possível gerar o certificado:"
+    tail -3 "$CERTS_DIR/openssl.log" >&2
+    rm -f "$CERTS_DIR/privkey.pem" "$CERTS_DIR/fullchain.pem" "$CERTS_DIR/openssl.log"
+    exit 1
+  fi
+  rm -f "$CERTS_DIR/openssl.log"
+  chmod 600 "$CERTS_DIR/privkey.pem"
 
   info "Certificado autoassinado gerado em $CERTS_DIR (válido por 825 dias)."
   warn "O navegador vai mostrar um aviso de certificado não confiável; isso é esperado com certificado autoassinado."
@@ -396,13 +408,19 @@ ensure_tls_cert() {
 # ---------------------------------------------------------------------------
 wait_for_backend() {
   info "Aguardando o backend ficar saudável..."
+  if ! command -v curl >/dev/null 2>&1; then
+    warn "Sem o curl não dá para conferir se a aplicação respondeu. Veja com ./deploy.sh status"
+    return 0
+  fi
   local attempts=0
   local port
   port="$(env_value "$ENV_FILE" API_PORT 8000)"
   until curl -sf "http://localhost:$port/api/health" >/dev/null 2>&1; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 60 ]; then
-      warn "O backend ainda não respondeu após 2 minutos. Verifique os logs com: ./deploy.sh logs"
+      error "A aplicação não respondeu após 2 minutos. Últimas linhas do backend:"
+      "${COMPOSE[@]}" logs --tail=25 backend >&2 || true
+      echo "Os dados estão preservados. Para acompanhar: ./deploy.sh logs${INSTANCE:+ -i $INSTANCE}" >&2
       return 1
     fi
     sleep 2
@@ -422,7 +440,7 @@ do_up() {
   info "Subindo os containers em segundo plano..."
   "${COMPOSE[@]}" up -d
 
-  wait_for_backend || true
+  wait_for_backend || exit 1
 
   echo
   echo -e "${BOLD}NetTools Explorer está no ar.${NC}"
@@ -438,11 +456,11 @@ do_up() {
   if [ -f "$admin_creds_file" ]; then
     echo -e "  ${BOLD}Credenciais do usuário admin (geradas no primeiro boot):${NC}"
     echo "    $(cat "$admin_creds_file")"
-    echo "  (também salvas em: $admin_creds_file — guarde com segurança e troque a senha após o primeiro login)"
+    echo "  (também salvas em: $admin_creds_file — só vale até ser trocada em Trocar senha, no rodapé do menu)"
     echo "  Crie os demais usuários (ex.: analista) na tela de Usuários após logar como admin."
   else
     echo "  Usuário admin já existia; a senha inicial não é exibida novamente."
-    echo "  Use 'Esqueci a senha' ou recrie-a via tela de Usuários se necessário."
+    echo "  Se a senha foi perdida: ./deploy.sh password${INSTANCE:+ -i $INSTANCE}"
   fi
   echo
   echo "  Segredos (JWT_SECRET_KEY / SWITCH_CREDENTIALS_KEY) foram gerados em: $ENV_FILE"
@@ -482,8 +500,21 @@ do_restart() {
     "${COMPOSE[@]}" build
   fi
   "${COMPOSE[@]}" up -d --force-recreate
-  wait_for_backend || true
+  wait_for_backend || exit 1
   info "Stack reiniciada${APP_VERSION:+ na versão $APP_VERSION}. Confira a versão no rodapé do menu da aplicação."
+}
+
+do_password() {
+  check_docker
+  local password
+  confirm "Criar uma nova senha para o usuário admin? A atual deixa de valer e as sessões dele são encerradas." || exit 1
+  password="$("${COMPOSE[@]}" exec -T backend python -m app.reset_admin)" || {
+    error "Não foi possível trocar a senha. A aplicação está no ar? Confira com ./deploy.sh status"
+    exit 1
+  }
+  rm -f "$SECRETS_DIR/admin_password.txt" 2>/dev/null || true
+  echo "  Usuário: admin"
+  echo "  Senha:   $password"
 }
 
 do_logs() {
@@ -536,10 +567,10 @@ while [ $# -gt 0 ]; do
     -y|--yes) ASSUME_YES=true ;;
     -i|--instance) shift; INSTANCE="${1:?Informe o nome da instância}" ;;
     --all) ALL=true ;;
-    up|down|restart|rebuild|logs|status|list) ACTION="$1" ;;
+    up|down|restart|rebuild|logs|status|list|password) ACTION="$1" ;;
     *)
       error "Argumento desconhecido: $1"
-      echo "Uso: ./deploy.sh [up|down|restart|rebuild|logs|status|list] [-i instância | --all] [-y|--yes]"
+      echo "Uso: ./deploy.sh [up|down|restart|rebuild|logs|status|list|password] [-i instância | --all] [-y|--yes]"
       exit 1
       ;;
   esac
@@ -566,4 +597,5 @@ case "$ACTION" in
   logs)    do_logs ;;
   status)  do_status ;;
   list)    do_list ;;
+  password) do_password ;;
 esac

@@ -91,11 +91,27 @@ class FirewallCollector:
                 self._lost += 1
         return True
 
+    def _put_back(self, rows: dict, found: dict, seen: Counter, lost: int) -> None:
+        """What could not be written waits for the next attempt."""
+        with self._lock:
+            self._found = {**found, **self._found}
+            self._seen += seen
+            self._lost += lost
+            for key, (started, last, count) in rows.items():
+                row = self._rows.get(key)
+                if row:
+                    row[0], row[1], row[2] = min(row[0], started), max(row[1], last), row[2] + count
+                elif len(self._rows) < MAX_ROWS:
+                    self._rows[key] = [started, last, count]
+                else:
+                    self._lost += count
+
     def flush(self) -> None:
         with self._lock:
             rows, found, seen, offsets, lost = self._rows, self._found, self._seen, self._offsets, self._lost
             self._reset()
         now = datetime.utcnow()
+        stored = False
         db = SessionLocal()
         try:
             firewalls = {f.id: f for f in db.query(Firewall)}
@@ -123,8 +139,14 @@ class FirewallCollector:
             if data:
                 db.execute(insert(FirewallLog), data)
             db.commit()
+            stored = True
             self._max_skew = get_settings(db).max_clock_skew_seconds
             self._sources = {f.source_ip: _Source(f) for f in db.query(Firewall)}
+        except Exception:
+            db.rollback()
+            if not stored:
+                self._put_back(rows, found, seen, lost)
+            raise
         finally:
             db.close()
         if lost:

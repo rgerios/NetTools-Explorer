@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
@@ -51,8 +52,5 @@ def logs_summary(
     _: User = Depends(get_current_user),
 ):
     since = datetime.utcnow() - timedelta(hours=hours)
-    rows = db.query(AppLog).filter(AppLog.created_at >= since).all()
-    by_level: dict[str, int] = {}
-    for r in rows:
-        by_level[r.level] = by_level.get(r.level, 0) + 1
-    return {"hours": hours, "total": len(rows), "by_level": by_level}
+    by_level = dict(db.query(AppLog.level, func.count(AppLog.id)).filter(AppLog.created_at >= since).group_by(AppLog.level).all())
+    return {"hours": hours, "total": sum(by_level.values()), "by_level": by_level}

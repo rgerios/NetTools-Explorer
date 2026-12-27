@@ -2,6 +2,7 @@ import difflib
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.applog import log_event
@@ -113,13 +114,18 @@ def switches_status_summary(
 ):
     switches = db.query(Switch).order_by(Switch.name).all()
     sites = {s.id: s.name for s in db.query(Site).all()}
+    p = SwitchPort
+    ports = {
+        sid: counts
+        for sid, *counts in db.query(
+            p.switch_id, func.count(p.id), func.count(case((p.status == "up", 1))), func.count(case((p.is_uplink.is_(True), 1)))
+        ).group_by(p.switch_id)
+    }
+    macs = dict(db.query(MacEntry.switch_id, func.count(MacEntry.id)).group_by(MacEntry.switch_id).all())
+    vlans = dict(db.query(Vlan.switch_id, func.count(Vlan.id)).group_by(Vlan.switch_id).all())
     result = []
     for sw in switches:
-        total_ports = db.query(SwitchPort).filter(SwitchPort.switch_id == sw.id).count()
-        up_ports = db.query(SwitchPort).filter(SwitchPort.switch_id == sw.id, SwitchPort.status == "up").count()
-        uplinks = db.query(SwitchPort).filter(SwitchPort.switch_id == sw.id, SwitchPort.is_uplink.is_(True)).count()
-        macs = db.query(MacEntry).filter(MacEntry.switch_id == sw.id).count()
-        vlans = db.query(Vlan).filter(Vlan.switch_id == sw.id).count()
+        total_ports, up_ports, uplinks = ports.get(sw.id, (0, 0, 0))
         result.append({
             "id": sw.id,
             "name": sw.name,
@@ -133,8 +139,8 @@ def switches_status_summary(
             "total_ports": total_ports,
             "up_ports": up_ports,
             "uplinks": uplinks,
-            "macs": macs,
-            "vlans": vlans,
+            "macs": macs.get(sw.id, 0),
+            "vlans": vlans.get(sw.id, 0),
         })
     return result
 
@@ -319,12 +325,15 @@ def switch_config_diff(
     old_lines = previous.raw_config.splitlines() if previous else []
     new_lines = snap.raw_config.splitlines()
 
+    # Not ndiff: it compares changed lines with each other, which takes
+    # minutes when a large configuration changes a lot.
     diff_lines = []
-    for line in difflib.ndiff(old_lines, new_lines):
-        if line.startswith("?"):
-            continue
-        op = {"+": "add", "-": "del", " ": "context"}.get(line[0], "context")
-        diff_lines.append({"op": op, "text": line[2:]})
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
+        if op == "equal":
+            diff_lines += [{"op": "context", "text": line} for line in old_lines[i1:i2]]
+        else:
+            diff_lines += [{"op": "del", "text": line} for line in old_lines[i1:i2]]
+            diff_lines += [{"op": "add", "text": line} for line in new_lines[j1:j2]]
 
     return {
         "switch_id": switch_id,

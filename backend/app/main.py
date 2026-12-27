@@ -15,7 +15,7 @@ from app.database import RequestGate, SessionLocal
 from app.models import AutomationSettings, Site, User
 from app.routers import alerts, auth, automation, capacity, dependencies, diagnostics, firewalls, flows, insights, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, tools, users
 from app.schema import prepare_database
-from app.syslog.server import start_syslog_servers
+from app.syslog.server import start_syslog_servers, writer
 
 
 def _seed_admin_user(db) -> None:
@@ -82,7 +82,8 @@ async def lifespan(app: FastAPI):
         udp_transport.close()
     if tcp_server:
         tcp_server.close()
-        await tcp_server.wait_closed()
+    if settings.enable_embedded_syslog:
+        await asyncio.to_thread(writer.flush)
 
 
 app = FastAPI(title="NetTools Explorer API", version="0.1.0", lifespan=lifespan)

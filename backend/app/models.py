@@ -51,13 +51,15 @@ class Switch(Base):
     last_collected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
-    ports: Mapped[list["SwitchPort"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
-    vlans: Mapped[list["Vlan"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
-    mac_entries: Mapped[list["MacEntry"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
-    syslogs: Mapped[list["SyslogMessage"]] = relationship(back_populates="switch")
-    stp_instances: Mapped[list["StpVlanInstance"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
-    metrics: Mapped[list["SwitchMetric"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
-    config_snapshots: Mapped[list["SwitchConfigSnapshot"]] = relationship(back_populates="switch", cascade="all, delete-orphan")
+    # passive_deletes: PostgreSQL removes the history; loading it here first
+    # would bring millions of rows to memory.
+    ports: Mapped[list["SwitchPort"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
+    vlans: Mapped[list["Vlan"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
+    mac_entries: Mapped[list["MacEntry"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
+    syslogs: Mapped[list["SyslogMessage"]] = relationship(back_populates="switch", passive_deletes=True)
+    stp_instances: Mapped[list["StpVlanInstance"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
+    metrics: Mapped[list["SwitchMetric"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
+    config_snapshots: Mapped[list["SwitchConfigSnapshot"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
     site: Mapped[Optional["Site"]] = relationship(back_populates="switches")
 
 

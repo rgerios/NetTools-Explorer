@@ -1,8 +1,8 @@
 FROM node:20-alpine AS build
 
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm install
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
 # Shown in the sidebar, to tell which version the browser is running.
 ARG APP_VERSION=

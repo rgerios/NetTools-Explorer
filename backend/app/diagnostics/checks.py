@@ -8,7 +8,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-from sqlalchemy import func, or_
+from sqlalchemy import any_, func, or_
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.orm import Session
 
 from app.collectors.parsers import normalize_port_name
@@ -66,6 +67,7 @@ _NEEDS = {
 _FLAP = r"macflap|mac[_ -]?move|is flapping between|station (move|movement)|mac address .* moved"
 _STORM = r"storm[_ -]?control|broadcast storm"
 _DUP_IP = r"dupaddr|duplicate (ip )?address|(ip )?address conflict"
+_WORDS = ("flap", "move", "storm", "dup", "conflict")  # every match of the three has one of these
 STP_EVENTS = r"spantree|spanning.?tree|topochange|topology change|bpdu|\mstp\M"
 _PORT = re.compile(r"\b(?:gigabitethernet|tengigabitethernet|ethernet|port-channel|gi|te|tw|fo|hu|po)\s?\d[\d/:.]*", re.IGNORECASE)
 
@@ -288,10 +290,22 @@ def run_checks(db: Session, now: datetime, since: datetime, limits: DiagnosticSe
     m = SyslogMessage
     text = func.concat(func.coalesce(m.mnemonic, ""), " ", m.message)
 
-    def messages(pattern: str) -> dict[int, list[Any]]:
+    # One pass over the messages for the three patterns; the plain words come
+    # first because they rule most messages out much faster than the patterns.
+    everything = "|".join((_FLAP, _STORM, _DUP_IP))
+    suspects = [
+        (sid, message, f"{mnemonic or ''} {message}")
+        for sid, mnemonic, message in db.query(m.switch_id, m.mnemonic, m.message)
+        .filter(m.received_at >= since, m.switch_id.isnot(None), func.lower(text).like(any_(array([f"%{w}%" for w in _WORDS]))), text.op("~*")(everything))
+        .order_by(m.received_at.desc())
+        .limit(15000)
+    ]
+
+    def messages(pattern: str) -> dict[int, list[str]]:
         out = defaultdict(list)
-        for r in db.query(m.switch_id, m.message).filter(m.received_at >= since, m.switch_id.isnot(None), text.op("~*")(pattern)).order_by(m.received_at.desc()).limit(5000):
-            out[r[0]].append(r[1])
+        for sid, message, full in suspects:
+            if re.search(pattern, full, re.IGNORECASE):
+                out[sid].append(message)
         return out
 
     for sid, items in messages(_FLAP).items():

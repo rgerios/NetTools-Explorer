@@ -3,7 +3,9 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
+from cryptography.fernet import InvalidToken
 from netmiko import ConnectHandler
+from netmiko.ssh_dispatcher import CLASS_MAPPER
 from sqlalchemy.orm import Session
 
 from app.applog import log_event
@@ -20,12 +22,33 @@ from app.crypto import decrypt_secret
 from app.models import MacEntry, StpPortState, StpRootChange, StpVlanInstance, Switch, SwitchPort, Vlan
 
 
+# Netmiko drivers whose Telnet version has another name.
+_TELNET = {"cisco_ios": "cisco_ios_telnet", "cisco_nxos": "cisco_nxos_telnet", "dell_os6": "dell_dnos6_telnet"}
+# A stack takes longer than the 10 seconds of Netmiko to print its MAC table or configuration.
+READ_TIMEOUT = 60
+
+
+def _secret(value: str) -> str:
+    try:
+        return decrypt_secret(value)
+    except InvalidToken as exc:
+        raise RuntimeError("a senha salva não pode ser lida: SWITCH_CREDENTIALS_KEY do .env mudou. Volte a chave antiga ou digite a senha de novo no cadastro do switch") from exc
+
+
+def fit(model, values: dict[str, Any]) -> dict[str, Any]:
+    """Cuts texts to the size of their columns: one long name reported by a
+    neighbor must not throw away the whole collection."""
+    sizes = {c.key: getattr(c.type, "length", None) for c in model.__table__.columns}
+    return {k: v[: sizes[k]] if isinstance(v, str) and sizes.get(k) else v for k, v in values.items()}
+
+
 def _resolve_netmiko_device_type(vendor: str, protocol: str) -> str:
-    if protocol.lower() == "telnet":
-        if vendor.startswith("cisco"):
-            return "cisco_ios_telnet"
-        return f"{vendor}_telnet"
-    return vendor
+    if protocol.lower() != "telnet":
+        return vendor
+    device_type = _TELNET.get(vendor, f"{vendor}_telnet")
+    if device_type not in CLASS_MAPPER:
+        raise RuntimeError("a coleta por Telnet não existe para este fabricante; habilite SSH no switch e altere o cadastro")
+    return device_type
 
 
 def _build_conn_params(switch: Switch, timeout: int = 15) -> dict[str, Any]:
@@ -34,12 +57,13 @@ def _build_conn_params(switch: Switch, timeout: int = 15) -> dict[str, Any]:
         "device_type": device_type,
         "host": switch.ip_address,
         "username": switch.username,
-        "password": decrypt_secret(switch.password),
+        "password": _secret(switch.password),
         "port": switch.port,
         "timeout": timeout,
+        "read_timeout_override": READ_TIMEOUT,
     }
     if switch.enable_secret:
-        conn_params["secret"] = decrypt_secret(switch.enable_secret)
+        conn_params["secret"] = _secret(switch.enable_secret)
     return conn_params
 
 
@@ -143,7 +167,7 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
                     stp_data = profile.parse_stp(stp_out)
                     changes = parse_stp_changes(stp_out)
                     if stp_data and not changes and profile.stp_detail_cmd:
-                        changes = parse_stp_changes(conn.send_command(profile.stp_detail_cmd, read_timeout=30))
+                        changes = parse_stp_changes(conn.send_command(profile.stp_detail_cmd))
                     for inst in stp_data:
                         inst["topology_changes"], since = changes.get(inst["vlan_id"], (None, None))
                         inst["last_change_at"] = datetime.utcnow() - timedelta(seconds=since) if since is not None else None
@@ -193,15 +217,15 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
         db.query(StpVlanInstance).filter(StpVlanInstance.switch_id == switch.id).delete()
 
         for p in ports_data:
-            db.add(SwitchPort(switch_id=switch.id, **p))
+            db.add(SwitchPort(switch_id=switch.id, **fit(SwitchPort, p)))
         for v in vlans_data:
-            db.add(Vlan(switch_id=switch.id, **v))
+            db.add(Vlan(switch_id=switch.id, **fit(Vlan, v)))
         for m in macs_data:
-            db.add(MacEntry(switch_id=switch.id, **m))
+            db.add(MacEntry(switch_id=switch.id, **fit(MacEntry, m)))
         for inst in stp_data:
             ports = inst.pop("ports", [])
-            instance_row = StpVlanInstance(switch_id=switch.id, **inst)
-            instance_row.ports = [StpPortState(**p) for p in ports]
+            instance_row = StpVlanInstance(switch_id=switch.id, **fit(StpVlanInstance, inst))
+            instance_row.ports = [StpPortState(**fit(StpPortState, p)) for p in ports]
             db.add(instance_row)
 
         switch.status = "online"
@@ -224,4 +248,4 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
             switch_id=switch.id,
             message=f"Falha ao coletar dados de {switch.name} ({switch.ip_address}): {exc}",
         )
-        raise RuntimeError(f"Failed to collect from {switch.ip_address}: {exc}") from exc
+        raise RuntimeError(f"Falha ao coletar de {switch.name} ({switch.ip_address}): {exc}") from exc
