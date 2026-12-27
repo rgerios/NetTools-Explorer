@@ -18,10 +18,13 @@
 #   ./deploy.sh status     Show container status
 #   ./deploy.sh list       List the instances
 #   ./deploy.sh password   Create a new password for the admin user, for who lost it
+#   ./deploy.sh backup     Save the database, the uploaded images, .env and certificate now.
+#                          up, restart and rebuild do it by themselves before updating.
+#   --no-backup            Update without the copy (e.g. no space left for it)
 #   -i NAME                Act on the instance of one client. Each one has its own
 #                          database, secrets, certificate and ports, in instances/NAME.
 #                          "up" creates it. Without -i, acts on the main instance.
-#   --all                  With restart, rebuild or status: the main instance and all others
+#   --all                  With restart, rebuild, backup or status: the main instance and all others
 #   -y / --yes             Skip confirmation prompts (e.g. for installing Docker)
 #
 set -euo pipefail
@@ -272,14 +275,19 @@ select_instance() {
   ENV_FILE="$dir/.env"
   CERTS_DIR="$dir/certs"
   SECRETS_DIR="$dir/secrets"
+  BACKUPS_DIR="$dir/backups"
   # Never the name of the main instance, which comes from the folder.
   PROJECT_ARGS=(--project-name "ntx-$INSTANCE" --env-file "$ENV_FILE")
+}
+
+project_name() {
+  "${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name: //p'
 }
 
 # Two copies of this folder with the same name would share one database.
 check_owner() {
   local project owner
-  project="$("${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name: //p')"
+  project="$(project_name)"
   [ -z "$project" ] && return
   for owner in $(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.ID}}'); do
     owner="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$owner")"
@@ -404,7 +412,118 @@ ensure_tls_cert() {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Bring the stack up
+# 4. Copy of the data, made before each update
+# ---------------------------------------------------------------------------
+BACKUPS_DIR="$ROOT_DIR/backups"
+NO_BACKUP=false
+BACKUP_DONE=""
+DB_IMAGE="postgres:16-alpine"
+
+backup_failed() {
+  error "Backup não concluído: $1"
+  [ -n "${2:-}" ] && rm -rf "$2"
+  return 1
+}
+
+# Fails when any part fails: an incomplete copy must not look like a good one.
+make_backup() {
+  local project db size free partial target attempts=0
+  project="$(project_name)"
+  if [ -z "$project" ]; then
+    backup_failed "não foi possível identificar a instalação."
+    return 1
+  fi
+  if ! docker volume inspect "${project}_pgdata" >/dev/null 2>&1; then
+    info "Ainda não há dados para salvar."
+    return 0
+  fi
+
+  db="$("${COMPOSE[@]}" ps -q postgres 2>/dev/null | head -1)"
+  if [ -z "$db" ] || [ "$(docker inspect -f '{{.State.Running}}' "$db" 2>/dev/null)" != "true" ]; then
+    info "Ligando o banco para fazer o backup..."
+    "${COMPOSE[@]}" up -d --no-recreate postgres || { backup_failed "o banco não ligou."; return 1; }
+    db="$("${COMPOSE[@]}" ps -q postgres | head -1)"
+  fi
+  until docker exec "$db" pg_isready -q -U nettools -d nettools_explorer; do
+    attempts=$((attempts + 1))
+    [ "$attempts" -ge 60 ] && { backup_failed "o banco não respondeu."; return 1; }
+    sleep 1
+  done
+
+  (umask 077 && mkdir -p "$BACKUPS_DIR") || { backup_failed "não foi possível criar $BACKUPS_DIR."; return 1; }
+
+  # A full disk would also stop the database. The compressed copy is normally
+  # much smaller than half of it.
+  size="$(docker exec "$db" psql -U nettools -d nettools_explorer -Atc "select pg_database_size(current_database()) / 1024 / 1024 / 2 + 200")"
+  free="$(df -Pk "$BACKUPS_DIR" | awk 'NR==2 {print int($4 / 1024)}')"
+  if ! [[ "$size" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]]; then
+    backup_failed "não foi possível conferir o tamanho do banco e o espaço livre."
+    return 1
+  fi
+  if [ "$free" -lt "$size" ]; then
+    backup_failed "há $free MB livres e o backup pode precisar de $size MB."
+    return 1
+  fi
+
+  target="$BACKUPS_DIR/$(date +%Y%m%d-%H%M%S)"
+  partial="$target.incompleto"
+  info "Salvando o banco, as imagens enviadas, o .env e o certificado. Pode levar alguns minutos..."
+  (umask 077 && mkdir "$partial") || { backup_failed "não foi possível gravar em $BACKUPS_DIR."; return 1; }
+  if ! (umask 077 && docker exec "$db" pg_dump -U nettools -Fc nettools_explorer >"$partial/nettools.dump") ||
+     ! docker exec -i "$db" pg_restore --list <"$partial/nettools.dump" >/dev/null; then
+    backup_failed "a cópia do banco falhou." "$partial"
+    return 1
+  fi
+  if docker volume inspect "${project}_uploads_data" >/dev/null 2>&1 &&
+     ! (umask 077 && docker run --rm -v "${project}_uploads_data:/uploads:ro" "$DB_IMAGE" tar -cz -C /uploads . >"$partial/uploads.tar.gz"); then
+    backup_failed "a cópia das imagens enviadas falhou." "$partial"
+    return 1
+  fi
+  if { [ -f "$ENV_FILE" ] && ! cp "$ENV_FILE" "$partial/env"; } ||
+     { [ -d "$CERTS_DIR" ] && ! cp -R "$CERTS_DIR" "$partial/certs"; } ||
+     ! mv "$partial" "$target"; then
+    backup_failed "a cópia do .env ou do certificado falhou." "$partial"
+    return 1
+  fi
+  BACKUP_DONE="$target"
+  info "Backup salvo em $target ($(du -sh "$target" | cut -f1 | tr -d ' '))."
+}
+
+# Only after a good update: attempts that fail must not push out the copy
+# made before the first of them.
+prune_backups() {
+  local keep dir count=0
+  keep="$(env_value "$ENV_FILE" BACKUP_KEEP 5)"
+  [[ "$keep" =~ ^[1-9][0-9]{0,3}$ ]] || { warn "BACKUP_KEEP inválido no .env. Nenhum backup antigo foi removido."; return 0; }
+  [ -n "$BACKUP_DONE" ] || return 0
+  for dir in $(cd "$BACKUPS_DIR" && ls -1r); do
+    [[ "$dir" =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
+    count=$((count + 1))
+    if [ "$count" -gt "$keep" ]; then
+      rm -rf "${BACKUPS_DIR:?}/$dir" && info "Backup antigo removido: $dir"
+    fi
+  done
+}
+
+backup_before_update() {
+  if [ "$NO_BACKUP" = true ]; then
+    warn "Atualizando sem backup, como pedido."
+    return 0
+  fi
+  make_backup && return 0
+  error "A atualização parou antes de trocar a aplicação. Resolva o motivo acima e tente de novo, ou use --no-backup para seguir sem a cópia."
+  exit 1
+}
+
+do_backup() {
+  check_docker
+  check_owner
+  make_backup || exit 1
+  prune_backups
+}
+
+# ---------------------------------------------------------------------------
+# 5. Bring the stack up
 # ---------------------------------------------------------------------------
 wait_for_backend() {
   info "Aguardando o backend ficar saudável..."
@@ -420,6 +539,7 @@ wait_for_backend() {
     if [ "$attempts" -ge 60 ]; then
       error "A aplicação não respondeu após 2 minutos. Últimas linhas do backend:"
       "${COMPOSE[@]}" logs --tail=25 backend >&2 || true
+      [ -n "$BACKUP_DONE" ] && echo "Backup de antes da atualização: $BACKUP_DONE" >&2
       echo "Os dados estão preservados. Para acompanhar: ./deploy.sh logs${INSTANCE:+ -i $INSTANCE}" >&2
       return 1
     fi
@@ -437,10 +557,13 @@ do_up() {
   info "Construindo as imagens (backend, syslog, frontend)..."
   "${COMPOSE[@]}" build
 
+  backup_before_update
+
   info "Subindo os containers em segundo plano..."
   "${COMPOSE[@]}" up -d
 
   wait_for_backend || exit 1
+  prune_backups
 
   echo
   echo -e "${BOLD}NetTools Explorer está no ar.${NC}"
@@ -499,8 +622,10 @@ do_restart() {
   else
     "${COMPOSE[@]}" build
   fi
+  backup_before_update
   "${COMPOSE[@]}" up -d --force-recreate
   wait_for_backend || exit 1
+  prune_backups
   info "Stack reiniciada${APP_VERSION:+ na versão $APP_VERSION}. Confira a versão no rodapé do menu da aplicação."
 }
 
@@ -539,16 +664,17 @@ do_list() {
 
 # One after the other; a failure in one does not stop the rest.
 do_all() {
-  local file failed=""
+  local file failed="" option=""
+  [ "$NO_BACKUP" = true ] && option="--no-backup"
   if [ -f "$ENV_FILE" ]; then
     info "Instância principal"
-    "$ROOT_DIR/deploy.sh" "$ACTION" || failed="principal"
+    "$ROOT_DIR/deploy.sh" "$ACTION" $option || failed="principal"
   fi
   for file in "$INSTANCES_DIR"/*/.env; do
     [ -f "$file" ] || continue
     INSTANCE="$(basename "$(dirname "$file")")"
     info "Instância $INSTANCE"
-    "$ROOT_DIR/deploy.sh" "$ACTION" -i "$INSTANCE" || failed="$failed $INSTANCE"
+    "$ROOT_DIR/deploy.sh" "$ACTION" $option -i "$INSTANCE" || failed="$failed $INSTANCE"
   done
   if [ -n "$failed" ]; then
     error "Falhou em: $failed"
@@ -567,10 +693,11 @@ while [ $# -gt 0 ]; do
     -y|--yes) ASSUME_YES=true ;;
     -i|--instance) shift; INSTANCE="${1:?Informe o nome da instância}" ;;
     --all) ALL=true ;;
-    up|down|restart|rebuild|logs|status|list|password) ACTION="$1" ;;
+    --no-backup) NO_BACKUP=true ;;
+    up|down|restart|rebuild|backup|logs|status|list|password) ACTION="$1" ;;
     *)
       error "Argumento desconhecido: $1"
-      echo "Uso: ./deploy.sh [up|down|restart|rebuild|logs|status|list|password] [-i instância | --all] [-y|--yes]"
+      echo "Uso: ./deploy.sh [up|down|restart|rebuild|backup|logs|status|list|password] [-i instância | --all] [--no-backup] [-y|--yes]"
       exit 1
       ;;
   esac
@@ -578,8 +705,8 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$ALL" = true ]; then
-  if [ -n "$INSTANCE" ] || { [ "$ACTION" != "restart" ] && [ "$ACTION" != "rebuild" ] && [ "$ACTION" != "status" ]; }; then
-    error "--all vale só para restart, rebuild e status, sem -i."
+  if [ -n "$INSTANCE" ] || { [ "$ACTION" != "restart" ] && [ "$ACTION" != "rebuild" ] && [ "$ACTION" != "backup" ] && [ "$ACTION" != "status" ]; }; then
+    error "--all vale só para restart, rebuild, backup e status, sem -i."
     exit 1
   fi
   do_all
@@ -594,6 +721,7 @@ case "$ACTION" in
   up)      do_up ;;
   down)    do_down ;;
   restart|rebuild) do_restart ;;
+  backup)  do_backup ;;
   logs)    do_logs ;;
   status)  do_status ;;
   list)    do_list ;;

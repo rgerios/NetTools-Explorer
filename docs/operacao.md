@@ -13,42 +13,62 @@
 | `./deploy.sh rebuild` | Reconstrói do zero, sem cache |
 | `./deploy.sh down` | Para tudo e mantém os dados |
 | `./deploy.sh list` | Lista as instâncias e as portas |
+| `./deploy.sh backup` | Salva o banco, as imagens, o `.env` e o certificado |
 | `./deploy.sh password` | Cria uma senha nova para o `admin` |
 
 ## Atualizar
 ```bash
 git pull && ./deploy.sh restart
 ```
-O banco é ajustado sozinho na subida. Faça um backup antes.
+O banco é ajustado sozinho na subida. Um backup é feito antes.
 
-Se a aplicação não responder em 2 minutos, o comando termina com erro e mostra as últimas linhas do backend. Os dados ficam preservados.
+Se a aplicação não responder em 2 minutos, o comando termina com erro e mostra as últimas linhas do backend. Os dados ficam preservados, e o caminho do backup aparece na mensagem.
 
 > Ao atualizar de uma versão anterior à revisão geral, todos precisam entrar de novo uma vez.
 
 As versões das bibliotecas são fixas, para que reconstruir não traga uma versão que não foi testada.
 
 ## Backup
-Guarde sempre **as duas partes**. Sem o `.env`, as senhas dos switches salvas no banco não podem ser lidas.
+`up`, `restart` e `rebuild` salvam uma cópia **antes de trocar a aplicação**. Se a cópia falhar, a atualização para ali e a aplicação não é trocada.
 
-1. O banco:
+Para fazer uma cópia a qualquer momento, com a aplicação no ar:
 ```bash
-docker exec nettools_postgres pg_dump -U nettools -Fc nettools_explorer > nettools.dump
+./deploy.sh backup
 ```
-2. Os arquivos `.env` e `certs/`.
 
-O backup contém dados da rede e senhas cifradas: guarde em local protegido e fora do git. As plantas enviadas na Topologia manual ficam no volume `uploads_data`, que não entra nesse arquivo.
+Cada cópia fica em `backups/<data>-<hora>/` (ou `instances/<nome>/backups/`), fora do git:
+
+| Arquivo | Conteúdo |
+| :--- | :--- |
+| `nettools.dump` | O banco inteiro |
+| `uploads.tar.gz` | As plantas da Topologia manual |
+| `env` | O `.env`. Sem ele, as senhas dos switches salvas no banco não podem ser lidas |
+| `certs/` | O certificado |
+
+- Ficam as 5 cópias mais novas. Para mudar, ponha `BACKUP_KEEP=10` no `.env`. As antigas só saem depois de uma atualização que deu certo ou de um `./deploy.sh backup`.
+- Sem espaço para a cópia, libere espaço ou atualize com `./deploy.sh restart --no-backup`.
+- **As cópias ficam no mesmo servidor.** Leve-as também para outro lugar: se o disco falhar, elas se perdem junto. Contêm senhas, então guarde em local protegido.
 
 ### Restaurar
-Substitui os dados atuais pelos do backup. Pare os serviços que gravam, restaure e suba de novo:
+Substitui os dados atuais pelos da cópia. Troque `DATA` pelo nome da pasta. Em outra instância, use `ntx-<nome>_` no lugar de `nettools_` nos nomes dos contêineres.
+
+Pare os serviços que gravam:
 ```bash
 docker stop nettools_backend nettools_syslog nettools_flows
 ```
+Restaure o banco:
 ```bash
-docker exec -i nettools_postgres pg_restore -U nettools -d nettools_explorer --clean --if-exists < nettools.dump
+docker exec -i nettools_postgres pg_restore -U nettools -d nettools_explorer --clean --if-exists < backups/DATA/nettools.dump
 ```
+Se usa plantas na Topologia manual, restaure as imagens. O nome do volume aparece em `docker volume ls` e termina em `_uploads_data`:
+```bash
+docker run --rm -i -v nettools-explorer_uploads_data:/uploads postgres:16-alpine tar -xz -C /uploads < backups/DATA/uploads.tar.gz
+```
+Suba de novo:
 ```bash
 docker start nettools_backend nettools_syslog nettools_flows
 ```
+Em um servidor novo, copie antes `env` para `.env` e `certs/` para a pasta do projeto e rode `./deploy.sh`.
 
 ## Certificado
 A instalação cria um certificado autoassinado, que gera aviso no navegador. Para usar o seu, substitua `certs/fullchain.pem` e `certs/privkey.pem` e rode `./deploy.sh restart`.
@@ -68,7 +88,7 @@ Uma para cada cliente, com banco, senhas, certificado, portas e rede próprios.
 
 - As configurações ficam em `instances/<nome>/`, fora do git.
 - Aponte o syslog e o sFlow de cada cliente para as portas da instância dele e libere essas portas no firewall.
-- Os contêineres se chamam `ntx-<nome>_postgres` e assim por diante. Use esse nome no backup.
+- Os contêineres se chamam `ntx-<nome>_postgres` e assim por diante. Use esse nome para restaurar.
 - Não copie o `.env` nem o banco de um cliente para criar outro.
 
 ## Retenção
