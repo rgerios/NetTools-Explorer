@@ -49,7 +49,7 @@ export default function MacsView({ authFetch, pushToast }) {
                 <td className="p-3.5 text-slate-600 dark:text-slate-300 font-mono">{r.switch_ip}</td>
                 <td className="p-3.5 font-mono text-slate-900 dark:text-slate-50 font-semibold">{r.mac_address}</td>
                 <td className="p-3.5">{r.vlan_id ?? '-'}</td>
-                <td className="p-3.5 font-mono">{r.port_name}</td>
+                <td className="p-3.5 font-mono">{r.port_name}{r.wifi && <span className="block font-sans text-slate-500 dark:text-slate-400">Wi-Fi: {r.wifi}</span>}</td>
               </tr>
             ))}
             {!macResults?.length && (

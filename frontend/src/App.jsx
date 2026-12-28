@@ -70,6 +70,7 @@ import StatusView from './StatusView';
 import SyslogsView from './SyslogsView';
 import TopologyView from './TopologyView';
 import UsersView from './UsersView';
+import WifiView from './WifiView';
 import { ErrorBoundary } from './ErrorBoundary';
 import { errorText } from './errors';
 import { AmbientBackground, useEffectsPreference } from './effects';
@@ -812,6 +813,7 @@ export default function App() {
       title: 'Inventário',
       items: [
         { id: 'switches', label: 'Switches', icon: Server },
+        { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
         { id: 'topology', label: 'Topologia', icon: GitBranch },
         { id: 'manual-topology', label: 'Topologia manual', icon: Map },
         { id: 'macs', label: 'Busca de MAC', icon: Search },
@@ -1484,6 +1486,8 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {tab === 'wifi' && <WifiView authFetch={authFetch} isAdmin={isAdmin} onOpenSwitch={openSwitch} />}
 
         {tab === 'topology' && <TopologyView topology={topology} switches={overview?.switches || []} onOpenSwitch={openSwitch} />}
 

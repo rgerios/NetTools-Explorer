@@ -236,6 +236,25 @@ Uma cópia por dia, com a diferença em relação à anterior.
 
 ![Versões da configuração](images/switch-config.webp)
 
+## Wi-Fi
+APs lidos do controlador UniFi: estado, clientes, canais e em qual switch e porta cada um está ligado.
+
+![APs](images/wifi.webp)
+
+O detalhe mostra cada rádio e o histórico de ocupação do canal, retransmissões e clientes.
+
+![Detalhe do AP](images/wifi-detalhe.webp)
+
+- **Clientes** lista quem está conectado agora, com rede, sinal e AP. Só a última leitura é guardada.
+- **AP fora do ar** abre um alerta e pode gerar notificação. A hipótese usa o estado do switch, a porta e o syslog dela.
+- **Canal congestionado, retransmissões, clientes demais e sinal fraco** aparecem no Painel. Os limites ficam em **Configuração**.
+- Se o controlador parar de responder, os APs aparecem como "Desconhecido", e não com o último estado.
+- A porta é achada pelo MAC do AP nas coletas dos switches. AP ligado sem fio a outro AP (mesh) não tem porta.
+
+![Alerta de AP fora do ar](images/wifi-alerta.webp)
+
+Para cadastrar: [Conectar equipamentos](equipamentos.md#controlador-unifi).
+
 ## Topologia
 Montada com os vizinhos CDP e LLDP. As cores mostram a saúde de cada switch.
 

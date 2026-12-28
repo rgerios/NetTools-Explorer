@@ -96,7 +96,7 @@ Ajustável em **Sistema > Automação**.
 
 | Dado | Padrão |
 | :--- | :--- |
-| Ping, CPU, syslog e logs da aplicação | 90 dias |
+| Ping, CPU, medições de Wi-Fi, syslog e logs da aplicação | 90 dias |
 | Tráfego e uso das interfaces, por minuto | 30 dias |
 | Tráfego resumido a cada 5 minutos | 90 dias |
 | Tráfego resumido por hora | 395 dias |

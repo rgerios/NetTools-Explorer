@@ -1,3 +1,4 @@
+import re
 import difflib
 from typing import Optional
 
@@ -22,6 +23,8 @@ from app.models import (
     SwitchPort,
     User,
     Vlan,
+    WifiAp,
+    WifiClient,
 )
 from app.demo_data import seed_demo
 from app.schemas import (
@@ -163,6 +166,12 @@ def switches_topology(
             "device_ip": p.connected_device_ip,
         })
 
+    for ap in db.query(WifiAp).filter(WifiAp.switch_id.isnot(None)).order_by(WifiAp.switch_port):
+        here = devices_by_switch.setdefault(ap.switch_id, [])
+        # The access point says more than the neighbor announced on its port.
+        here[:] = [d for d in here if d["port_name"] != ap.switch_port or d["device_type"] == "ap"]
+        here.append({"port_name": ap.switch_port, "device_type": "ap", "device_name": ap.name, "device_ip": ap.ip})
+
     nodes = [
         {
             "id": sw.id,
@@ -206,6 +215,8 @@ def search_macs(
         .limit(100)
         .all()
     )
+    digits = {entry.id: re.sub(r"[^0-9a-f]", "", entry.mac_address.lower()) for entry, *_ in results}
+    wifi = {mac: f"{ap}, {ssid}" if ssid else ap for mac, ap, ssid in db.query(WifiClient.mac, WifiAp.name, WifiClient.ssid).join(WifiAp).filter(WifiClient.mac.in_(digits.values()))}
     return [
         {
             "switch_id": entry.switch_id,
@@ -216,6 +227,7 @@ def search_macs(
             "port_name": entry.port_name,
             "entry_type": entry.entry_type,
             "last_seen": entry.last_seen,
+            "wifi": wifi.get(digits[entry.id]),
         }
         for entry, sw_name, sw_ip in results
     ]

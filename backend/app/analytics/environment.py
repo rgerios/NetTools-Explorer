@@ -21,6 +21,7 @@ from app.models import (
     SwitchPort,
     SyslogMessage,
     Vlan,
+    WifiAp,
 )
 
 _BUCKETS = [(6, 600), (24, 1800), (72, 7200), (168, 14400), (720, 43200)]
@@ -291,6 +292,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     from app.diagnostics.settings import get_settings as diagnostic_settings
     from app.detection.anomaly import alert_findings
     from app.flows.monitoring import sflow_findings
+    from app.wifi.health import wifi_findings
 
     limits = diagnostic_settings(db)
     findings: list[dict[str, Any]] = []
@@ -426,10 +428,12 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 "Avalie um uplink redundante para os switches atrás dele.", sw.id, "topology")
 
     # --- findings: MAC table ---
+    # Behind an access point there are many MACs, that move between them.
+    with_ap = {(sid, normalize_port_name(port)) for sid, port in db.query(WifiAp.switch_id, WifiAp.switch_port).filter(WifiAp.switch_id.isnot(None))}
     access = {
-        (p.switch_id, normalize_port_name(p.name)): p.name
+        key: p.name
         for p in all_ports
-        if p.port_type == "access" and not p.is_uplink
+        if p.port_type == "access" and not p.is_uplink and (key := (p.switch_id, normalize_port_name(p.name))) not in with_ap
     }
     macs_on_port: dict[tuple[int, str], set[str]] = defaultdict(set)
     switches_of_mac: dict[str, set[int]] = defaultdict(set)
@@ -481,7 +485,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 "Revise o diff da configuração desse dia.", snap.switch_id)
 
     network, covered = run_checks(db, now, since, limits)
-    for f in alert_findings(db) + sflow_findings(db, now) + network:
+    for f in alert_findings(db) + sflow_findings(db, now) + wifi_findings(db, now) + network:
         add(f["severity"], f["category"], f["title"], f["detail"], f["action"], f.get("switch_id"), f.get("tab", "flows"))
         findings[-1]["ip"] = f.get("ip")
 

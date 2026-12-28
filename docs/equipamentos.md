@@ -67,6 +67,17 @@ interface range tengigabitethernet 1/0/1-4
 
 Só entram dados de switches cadastrados ou autorizados em **Sistema > Coleta sFlow**. Um número de amostragem menor dá mais precisão e mais carga: comece em 4096.
 
+## Controlador UniFi
+A aplicação lê os APs do controlador, não de cada AP. Aceita o UniFi Network instalado em Linux e o UniFi OS (console ou UniFi OS Server).
+
+1. No UniFi, crie um administrador **local**, sem conta na nuvem e sem verificação em duas etapas, com permissão **somente leitura** (View Only) e senha exclusiva.
+2. Libere o acesso do servidor à porta do controlador: em geral **8443** no UniFi Network e **11443** no UniFi OS Server.
+3. Em **Wi-Fi > Configuração**, clique em **Adicionar controlador**, preencha e clique em **Salvar e testar**.
+
+O certificado visto na primeira conexão fica gravado. Se ele mudar, a coleta para sem enviar a senha até um administrador aceitar o novo. Se o login for recusado, a aplicação não tenta de novo sozinha, para não bloquear o usuário.
+
+A leitura usa a API interna do UniFi, que não é documentada pela Ubiquiti e pode mudar em uma atualização do controlador. Nesse caso, a tela mostra o erro da leitura.
+
 ## Conferir se está chegando
 No servidor, para o syslog:
 ```bash

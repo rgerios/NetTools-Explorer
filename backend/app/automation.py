@@ -34,8 +34,10 @@ from app.models import (
     StpRootChange,
     SwitchMetric,
     SyslogMessage,
+    WifiSample,
 )
 from app.notify.service import run_notifications
+from app.wifi import sync as wifi
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +55,7 @@ NOTIFY_SECONDS = 20
 # Settings field with the number of days to keep (0 = forever) -> date columns,
 # each with the filter that picks its rows. The first one is shown on screen.
 RETENTION = {
-    "metrics_retention_days": [(SwitchMetric.recorded_at, None), (PingSample.recorded_at, None), (StpRootChange.seen_at, None)],
+    "metrics_retention_days": [(SwitchMetric.recorded_at, None), (PingSample.recorded_at, None), (StpRootChange.seen_at, None), (WifiSample.recorded_at, None)],
     "syslog_retention_days": [(SyslogMessage.received_at, None)],
     "app_log_retention_days": [(AppLog.created_at, None)],
     "flow_retention_days": [(FlowRecord.bucket, None), (InterfaceTraffic.bucket, InterfaceTraffic.resolution == 60)],
@@ -264,6 +266,10 @@ async def notify_loop() -> None:
         await asyncio.sleep(NOTIFY_SECONDS)
 
     await _repeat("notifications", step)
+
+
+async def wifi_loop() -> None:
+    await _repeat("wifi", wifi.step)
 
 
 async def dns_loop() -> None:

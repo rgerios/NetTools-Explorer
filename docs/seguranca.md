@@ -21,6 +21,7 @@ A regra é aplicada na API, não só na tela, e há testes automáticos que conf
 
 ## O que a aplicação faz na rede
 - Lê os equipamentos com comandos `show`. Não envia comandos de configuração.
+- Lê os APs do controlador UniFi com um usuário só de leitura. Fora o login e a saída, só faz consultas. A senha é cifrada, e os clientes Wi-Fi guardados são só os da última leitura.
 - Mede ping e testa a porta de gerência dos switches cadastrados.
 - Testa portas de outros destinos só quando alguém pede em **Ferramentas**. Cada pedido fica nos Logs com o nome da pessoa; repetições do mesmo teste em 10 minutos contam uma vez.
 
@@ -42,7 +43,7 @@ Antes de sair, os dados são trocados por fictícios, como `SWITCH-001` e `198.1
 
 | | O quê |
 | :--- | :--- |
-| **Sai trocado** | Nomes de switches, locais, redes, VLANs, computadores e usuários, IPs, MACs, e-mails, endereços web e toda palavra de log que não seja um termo técnico conhecido |
+| **Sai trocado** | Nomes de switches, APs, redes Wi-Fi, locais, redes, VLANs, computadores e usuários, IPs, MACs, e-mails, endereços web e toda palavra de log que não seja um termo técnico conhecido |
 | **Sai como está** | Medições, horários, nomes de portas (`Gi1/0/8`), números de VLAN, prefixo de rede (`/24`), aplicações e portas TCP/UDP, fabricante e modelo do switch, e os textos de aviso da própria aplicação |
 | **Nunca sai** | Configurações, senhas, comunidades SNMP, números de série e descrições de portas |
 

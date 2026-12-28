@@ -38,6 +38,10 @@ from app.models import (
     SwitchPort,
     SyslogMessage,
     Vlan,
+    WifiAp,
+    WifiClient,
+    WifiController,
+    WifiSample,
 )
 from app.syslog.parser import SEVERITY_LABELS
 
@@ -433,6 +437,55 @@ def _add_sflow_health(db: Session, rng: random.Random, by_name: dict[str, Switch
             db.add(KnownNetwork(cidr=cidr, name=name, critical=critical, site_id=by_name["SW-HOSP-CORE-01"].site_id, vlan=None if cidr.endswith("/32") else 30))
 
 
+# name, switch, port, model, clients, busy % on 2.4 and 5 GHz
+_APS = [
+    ("AP-Recepcao", "SW-HOSP-ACC-01", 3, "U6-Pro", 31, 78, 34),
+    ("AP-UTI", "SW-HOSP-ACC-01", 6, "U6-Pro", 18, 41, 22),
+    ("AP-Pronto-Socorro", "SW-HOSP-ACC-02", 2, "U7-Pro", 47, 63, 55),
+    ("AP-Farmacia", "SW-HOSP-ACC-02", 20, "U6-Lite", 0, 0, 0),
+    ("AP-Clinica-Espera", "SW-CLIN-ACC-02", 7, "U6-Pro", 22, 52, 29),
+    ("AP-Administrativo", "SW-ADM-ACC-01", 4, "U6-Lite", 12, 35, 18),
+]
+
+
+def _add_wifi(db: Session, rng: random.Random, by_name: dict[str, Switch], now: datetime) -> None:
+    from app.wifi.sync import update_alerts
+
+    c = WifiController(name="UniFi Demo", host="192.0.2.200", port=8443, username="leitura", password=encrypt_secret("demo"), version="9.4.19", read_only=True, last_try_at=now, last_ok_at=now, last_sample_at=now)
+    db.add(c)
+    db.flush()
+    site_names = {s.id: s.name for s in db.query(Site)}
+    for n, (name, switch, port, model, clients, *busy) in enumerate(_APS):
+        sw, down = by_name[switch], clients == 0
+        radios = [
+            {"band": band, "channel": channel, "width": width, "clients": round(clients * share), "busy_pct": float(b), "retries_pct": round(b * 0.3, 1), "satisfaction": 100 - b // 3}
+            for band, channel, width, share, b in (("2.4", (1, 6, 11)[n % 3], 20, 0.3, busy[0]), ("5", (36, 52, 149)[n % 3], 80, 0.7, busy[1]))
+        ]
+        ap = WifiAp(
+            controller_id=c.id, mac=f"0c1122a0b0{n:02x}", name=name, site=site_names.get(sw.site_id, "Geral"), model=model, version="6.7.10", ip=f"192.0.2.{210 + n}", state="offline" if down else "online",
+            offline_since=now - timedelta(minutes=42) if down else None, uptime=None if down else 86400 * (5 + n), clients=clients, satisfaction=None if down else 100 - busy[0] // 3,
+            cpu_pct=None if down else 9.0 + n, mem_pct=None if down else 48.0 + n, radios=[] if down else radios, switch_id=sw.id, switch_port=f"Gi1/0/{port}",
+        )
+        db.add(ap)
+        db.flush()
+        for k in range(12 * 24):
+            at = now - timedelta(minutes=5 * k)
+            if down and k < 9:
+                continue
+            swing = 1 if k < 13 else 0.55 + 0.45 * rng.random()
+            for r in radios:
+                level = r["busy_pct"] or 25
+                db.add(WifiSample(ap_id=ap.id, recorded_at=at, band=r["band"], clients=round((r["clients"] or 4) * swing), busy_pct=round(level * swing, 1), retries_pct=round(level * swing * 0.3, 1)))
+        for k in range(clients):
+            wide = k >= clients * 0.3
+            db.add(WifiClient(
+                ap_id=ap.id, mac=f"{rng.getrandbits(48):012x}", name=f"{('NB', 'CEL', 'TABLET')[k % 3]}-{switch[3:7]}-{n}{k:02d}", ip=f"192.0.2.{100 + k}", ssid="Hosp-Corporativo" if k % 3 else "Hosp-Visitantes", band="5" if wide else "2.4",
+                channel=radios[wide]["channel"], signal=-79 if n == 2 and k < 5 else rng.randint(-70, -45), vlan=10 if k % 3 else 30, satisfaction=rng.randint(70, 100), uptime=rng.randint(300, 30000),
+            ))
+    db.flush()
+    update_alerts(db, c.id, now)
+
+
 def seed_demo(db: Session) -> None:
     rng = random.Random(42)
     now = datetime.utcnow()
@@ -471,6 +524,7 @@ def seed_demo(db: Session) -> None:
     db.flush()
     _add_flows(db, rng, by_name, now)
     _add_sflow_health(db, rng, by_name, now)
+    _add_wifi(db, rng, by_name, now)
 
     diagram = ManualTopology(name="Topologia Geral (Demo)")
     db.add(diagram)

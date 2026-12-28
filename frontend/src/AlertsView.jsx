@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertOctagon, AlertTriangle, BellRing, ChevronDown, GraduationCap, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, BellRing, ChevronDown, GraduationCap, ShieldAlert, ShieldCheck, Trash2, WifiOff } from 'lucide-react';
 import FirewallMatch from './FirewallMatch';
 import IncidentTimeline from './IncidentTimeline';
 import LinkChart from './LinkChart';
@@ -226,6 +226,34 @@ function SecurityCard({ alert, expanded, onToggle, onUsage, onJudge, onExcept, a
   );
 }
 
+function ApCard({ alert, expanded, onToggle, authFetch }) {
+  const critical = alert.severity === 'critical';
+  return (
+    <section className={`${CARD} p-5`} style={{ '--glow': critical ? 'var(--viz-critical)' : 'var(--viz-warning)' }}>
+      <button onClick={onToggle} aria-expanded={expanded} className="w-full text-left flex items-start gap-3">
+        <WifiOff className={`w-5 h-5 mt-0.5 shrink-0 ${critical ? 'text-rose-500' : 'text-amber-500'}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{alert.title}: {alert.subject_name}</span>
+          <span className="block mt-1 text-xs text-slate-600 dark:text-slate-300">{alert.hypothesis}</span>
+          <span className="block mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            {critical ? 'Crítico' : 'Atenção'}. Início {when(alert.started_at)}{alert.ended_at ? `, fim ${when(alert.ended_at)}` : `, há ${duration(alert.started_at, new Date().toISOString().slice(0, -1))}`}
+          </span>
+        </span>
+        <ChevronDown className={`w-4 h-4 mt-1 shrink-0 text-slate-400 transition ${expanded ? 'rotate-180' : ''}`} />
+      </button>
+      {expanded && (
+        <div className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-700/60 space-y-5 text-xs">
+          <p><b>O que fazer:</b> {alert.evidence.action}</p>
+          <dl className="flex flex-wrap gap-x-10 gap-y-3">
+            {[...alert.evidence.facts, { label: 'MAC', text: alert.subject }].map((f) => <div key={f.label} className="max-w-xl"><dt className="text-[11px] text-slate-500 dark:text-slate-400">{f.label}</dt><dd className="font-semibold break-words">{f.text}</dd></div>)}
+          </dl>
+          <IncidentTimeline alertId={alert.id} authFetch={authFetch} />
+        </div>
+      )}
+    </section>
+  );
+}
+
 const EMPTY = { kind: 'maintenance', name: '', starts_at: '', ends_at: '', switch_id: '' };
 
 function Calendar({ request, switches, isAdmin }) {
@@ -407,7 +435,7 @@ export default function AlertsView({ authFetch, isAdmin, switches, onUsage }) {
   return (
     <div className="space-y-5 animate-view">
       <PageHeader icon={BellRing} title="Alertas" subtitle="Links acima do normal e indícios de ataque no tráfego">
-        {status !== 'config' && <Segmented options={[{ value: '', label: 'Todos' }, { value: 'traffic', label: 'Links' }, { value: 'security', label: 'Segurança' }]} value={group} onChange={setGroup} />}
+        {status !== 'config' && <Segmented options={[{ value: '', label: 'Todos' }, { value: 'traffic', label: 'Links' }, { value: 'security', label: 'Segurança' }, { value: 'wifi', label: 'Wi-Fi' }]} value={group} onChange={setGroup} />}
         <Segmented
           options={[{ value: 'open', label: `Abertos${data ? ` ${data.open_count}` : ''}` }, { value: 'closed', label: 'Encerrados' }, { value: 'config', label: 'Configuração' }]}
           value={status}
@@ -419,7 +447,7 @@ export default function AlertsView({ authFetch, isAdmin, switches, onUsage }) {
       </PageHeader>
       {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
       {data && !data.enabled && <p className="text-xs text-amber-700 dark:text-amber-400">A detecção de tráfego anormal nos links está desativada na configuração.</p>}
-      {data && group !== 'security' && status !== 'closed' && <Learning learning={data.learning} />}
+      {data && !['security', 'wifi'].includes(group) && status !== 'closed' && <Learning learning={data.learning} />}
       {status === 'config' ? (
         <>
           <SecurityRules request={request} isAdmin={isAdmin} draft={draft} />
@@ -436,7 +464,7 @@ export default function AlertsView({ authFetch, isAdmin, switches, onUsage }) {
       ) : (
         alerts.map((a, i) => {
           const open = expanded == null ? i === 0 && status === 'open' : expanded === a.id;
-          const Card = a.kind === 'traffic' ? AlertCard : SecurityCard;
+          const Card = a.kind === 'traffic' ? AlertCard : a.kind === 'wifi-ap-down' ? ApCard : SecurityCard;
           return (
             <Card
               key={a.id}

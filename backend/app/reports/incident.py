@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.detection.anomaly import METRIC_LABEL, format_value
 from app.models import Alert, AlertLink, FlowRecord, InterfaceTraffic, NotificationChannel, NotificationEvent, Switch, SyslogMessage
+from app.wifi import ALERT_KINDS as WIFI_KINDS
 
 BEFORE = timedelta(minutes=10)
 MAX_LOGS = 8
@@ -42,6 +43,8 @@ def _involved(alert: Alert) -> list[dict]:
     if alert.kind == "traffic":
         rows = [(h, "Origem") for h in e.get("sources", [])[:5]] + [(h, "Destino") for h in e.get("destinations", [])[:5]]
         return [{"ip": h["ip"], "name": h.get("name"), "role": role, "text": f"{h['pct']:.0f}% do tráfego"} for h, role in rows]
+    if alert.kind in WIFI_KINDS:
+        return [{"ip": e.get("ip") or alert.subject, "name": e.get("subject_name"), "role": "AP", "text": alert.subject}]
     out = [{"ip": alert.subject, "name": e.get("subject_name"), "role": "Principal", "text": ""}]
     for group in e.get("lists", []):
         out += [{"ip": r["ip"], "name": r.get("name"), "role": group["title"], "text": r.get("text", "")} for r in group["rows"][:5] if r.get("ip")]
@@ -72,8 +75,9 @@ def timeline(db: Session, alert: Alert, now: Optional[datetime] = None) -> dict[
         for log in logs:
             add(log.received_at, "log", f"Syslog de {log.switch.name}", log.message[:300])
     else:
-        add(alert.started_at, "start", "Primeiro sinal", alert.hypothesis)
-        peak = _host_peak(db, alert.subject, alert.started_at, end)
+        wifi = alert.kind in WIFI_KINDS
+        add(alert.started_at, "start", "AP parou de responder" if wifi else "Primeiro sinal", alert.hypothesis)
+        peak = None if wifi else _host_peak(db, alert.subject, alert.started_at, end)
         if peak:
             add(peak[0], "peak", "Minuto mais ativo", f"Cerca de {int(peak[1]):,} pacotes de ou para {alert.subject}".replace(",", "."))
     sent = db.query(NotificationEvent, NotificationChannel.name).join(NotificationChannel).filter(NotificationEvent.alert_id == alert.id, NotificationEvent.status != "pending")
@@ -87,7 +91,7 @@ def timeline(db: Session, alert: Alert, now: Optional[datetime] = None) -> dict[
         label = {"anomaly": "anomalia" if traffic else "ataque confirmado", "expected": "esperado" if traffic else "falso positivo"}[alert.verdict]
         add(alert.judged_at, "verdict", f"Marcado como {label}", f"Por {alert.judged_by}" if alert.judged_by else "")
     if alert.ended_at:
-        add(alert.ended_at, "end", "Encerrado", "O tráfego voltou ao normal." if alert.kind == "traffic" else "O comportamento não foi mais visto.")
+        add(alert.ended_at, "end", "Encerrado", "O tráfego voltou ao normal." if alert.kind == "traffic" else "O AP voltou a responder ou foi removido do controlador." if alert.kind in WIFI_KINDS else "O comportamento não foi mais visto.")
     order = {"start": 0, "end": 2}
     steps.sort(key=lambda s: (s["at"], order.get(s["kind"], 1)))
     return {"id": alert.id, "started_at": alert.started_at, "ended_at": alert.ended_at, "steps": steps, "involved": _involved(alert)}
