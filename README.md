@@ -26,6 +26,7 @@ Roda no seu servidor, só observa e nunca altera um equipamento.
 | Pergunta | Onde ver |
 | :--- | :--- |
 | O que está errado agora, e o que fazer? | [Painel](docs/telas.md#painel) |
+| Posso perguntar com as minhas palavras? | [Perguntar à IA](docs/telas.md#perguntar-à-ia) |
 | O que pode derrubar a rede? | [Diagnóstico](docs/telas.md#diagnóstico) |
 | Quem está enchendo o link? | [Tráfego](docs/telas.md#tráfego) |
 | Isso é um ataque ou só um backup? | [Alertas](docs/telas.md#alertas) |
@@ -86,6 +87,11 @@ A projeção mostra quando um link chega ao limite. O resumo executivo usa lingu
 <td width="50%"><img src="docs/images/resumo-executivo.webp" alt="Resumo executivo da rede"></td>
 </tr>
 </table>
+
+### Pergunte com as suas palavras
+Use Claude, Gemini, GPT ou OpenRouter com a sua chave. Nomes, IPs e MACs são trocados por fictícios antes de sair, e a resposta volta com os reais. Começa desligado.
+
+<img src="docs/images/perguntar-ia.webp" alt="Pergunta à IA, com a resposta e o texto mascarado que foi enviado" width="100%">
 
 ### Ferramentas do dia a dia
 Teste de portas e ping em vários destinos, certificado TLS, consulta DNS e dono de um IP, sempre a partir do servidor.
@@ -177,7 +183,7 @@ Se a tela parecer antiga, use `./deploy.sh rebuild` e Ctrl+Shift+R no navegador.
 
 - **Só observa.** Nenhum comando de configuração é enviado a switch ou firewall.
 - **Não inventa.** Tráfego por sFlow é identificado como estimado, e a falta de dados aparece como falta de dados.
-- **Nada sai sem permissão.** Avisos, WHOIS e DNS público só funcionam depois que um administrador liga.
+- **Nada sai sem permissão.** Perguntas à IA, avisos, WHOIS e DNS público só funcionam depois que um administrador liga.
 - **Um cliente por instância.** Cada um com banco, senhas, certificado e portas próprios.
 
 ## Documentação

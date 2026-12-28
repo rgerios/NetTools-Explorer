@@ -46,6 +46,7 @@ backend/app/
   capacity/       uso, projeção e destinos
   dependencies/   mapa, matriz e política
   notify/         canais de aviso
+  ai/             perguntas à IA: mascaramento, consultas e serviços
   reports/        resumo e PDF
   tools/          portas, DNS e WHOIS
   demo_data.py    ambiente de demonstração

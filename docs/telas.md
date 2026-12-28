@@ -53,6 +53,19 @@ Esconde o menu, para o monitor do NOC.
 
 ![Modo TV](images/painel-tv.webp)
 
+## Perguntar à IA
+Pergunte com as suas palavras: "qual switch tem mais erros?", "o que mais afeta o desempenho?", "analise o syslog de hoje". A IA pede consultas prontas, a aplicação as executa no próprio servidor e devolve a resposta com os nomes reais.
+
+![Perguntar à IA](images/perguntar-ia.webp)
+<sub>Resposta simulada, com dados de demonstração.</sub>
+
+- **Ver como sai** mostra a pergunta já mascarada, sem enviar nada.
+- **Ver o que foi enviado à IA**, em cada resposta, mostra os textos que saíram.
+- Cada pessoa vê só as próprias perguntas. Dá para continuar uma conversa anterior.
+- A IA só lê. Ela não altera nada nos equipamentos, e pode errar: confira antes de agir.
+
+**Para ligar:** em **Configuração**, um administrador cadastra a chave de API do Claude, Gemini, GPT ou OpenRouter, clica em **Testar**, escolhe o serviço e marca **Ligar as perguntas à IA**. Ali também ficam a liberação para analistas, o limite de perguntas por dia e o tempo que elas ficam guardadas. O que é mascarado está em [Segurança](seguranca.md#perguntas-à-ia).
+
 ## Resumo executivo
 Saúde, incidentes, links críticos e recomendações em linguagem simples, para mostrar ao cliente.
 

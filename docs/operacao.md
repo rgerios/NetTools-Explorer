@@ -102,6 +102,7 @@ Ajustável em **Sistema > Automação**.
 | Tráfego resumido por hora | 395 dias |
 | Logs de firewall | 30 dias |
 | Dependências | 180 dias |
+| Perguntas à IA | 30 dias, em **Perguntar à IA > Configuração** |
 
 Os logs dos contêineres são limitados a 30 MB cada.
 

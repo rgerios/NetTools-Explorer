@@ -29,12 +29,32 @@ Tudo começa desligado e depende de um administrador.
 
 | Recurso | O que envia |
 | :--- | :--- |
+| Perguntas à IA | A pergunta e o resultado das consultas, [mascarados](#perguntas-à-ia), ao serviço escolhido |
 | Notificações | O aviso, para o canal criado. IPs e nomes só se a opção for marcada |
 | WHOIS e DNS público | O IP público ou nome pesquisado. IPs internos não são enviados ao WHOIS |
 | Faixas de IP da AWS | Nada da sua rede: só baixa uma lista pública, se você pedir ou ligar a atualização |
 | Nomes de IPs públicos | Consulta de DNS reverso, ao servidor DNS configurado |
 
 Sem um servidor DNS informado, a aplicação usa o do próprio servidor. Se ele encaminha consultas para fora, os nomes pesquisados também vão.
+
+## Perguntas à IA
+Antes de sair, os dados são trocados por fictícios, como `SWITCH-001` e `198.18.0.5`. A tabela da troca fica só na memória do servidor, durante a pergunta. Na volta, a aplicação põe os valores reais.
+
+| | O quê |
+| :--- | :--- |
+| **Sai trocado** | Nomes de switches, locais, redes, VLANs, computadores e usuários, IPs, MACs, e-mails, endereços web e toda palavra de log que não seja um termo técnico conhecido |
+| **Sai como está** | Medições, horários, nomes de portas (`Gi1/0/8`), números de VLAN, prefixo de rede (`/24`), aplicações e portas TCP/UDP, fabricante e modelo do switch, e os textos de aviso da própria aplicação |
+| **Nunca sai** | Configurações, senhas, comunidades SNMP, números de série e descrições de portas |
+
+Antes de cada envio, uma conferência procura nomes, IPs, MACs e e-mails que tenham sobrado. Se achar algum, o envio é cancelado e o motivo vai para os Logs.
+
+**Limites:**
+- Na pergunta digitada, são reconhecidos os nomes cadastrados ou vistos na rede e o que parece nome ou código (iniciais maiúsculas, letras com números). Um nome de pessoa em minúsculas, ou uma senha comum, passa como está. Use **Ver como sai** na dúvida.
+- O que sai como está ainda descreve a rede em números. Ligue só com a autorização do cliente.
+- O texto mascarado fica no serviço de IA pelo prazo dele. O Claude Opus 5.6, sugerido, exige guardar por 30 dias. Ao GPT é pedido que não guarde a conversa, e ao OpenRouter, que use só empresas que não coletam os dados.
+- As perguntas e respostas ficam no banco com os nomes reais, por 30 dias. Cada pessoa pode apagar as suas.
+
+A chave de API é cifrada como as senhas dos switches e não volta para a tela. O servidor precisa de acesso HTTPS ao serviço escolhido.
 
 ## Senhas e chaves
 - A senha inicial do `admin` é aleatória e fica em `secrets/admin_password.txt`. Entregue-a com cuidado e apague o arquivo depois de guardá-la em local seguro.

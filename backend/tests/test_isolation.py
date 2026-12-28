@@ -116,8 +116,9 @@ def test_each_client_sees_only_its_own_data_in_reports(clients, monkeypatch):
 def test_reader_changes_nothing(clients):
     token = clients.login("ALFA", "leitura").json()["access_token"]
     allowed = [(m, p) for m, p in routes() if m != "GET" and clients("ALFA", m, p, token).status_code != 403]
-    # Their own password, and a test from the server that stores nothing of the network.
-    assert sorted(allowed) == [("POST", "/api/auth/password"), ("POST", "/api/tools/connect")]
+    # Their own password and questions, and a test from the server that stores nothing
+    # of the network. Asking needs the permission of the administrator (test_ai.py).
+    assert sorted(allowed) == [("DELETE", "/api/ai/questions"), ("POST", "/api/ai/ask"), ("POST", "/api/ai/preview"), ("POST", "/api/auth/password"), ("POST", "/api/tools/connect")]
 
 
 def test_diagram_image_needs_a_session(clients):

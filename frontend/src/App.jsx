@@ -27,6 +27,7 @@ import {
   RefreshCw,
   ScrollText,
   Gauge,
+  MessageCircleQuestion,
   Presentation,
   Send,
   Workflow,
@@ -47,6 +48,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import AlertsView from './AlertsView';
+import AskView from './AskView';
 import AutomationView from './AutomationView';
 import Dashboard from './Dashboard';
 import FlowsView, { FLOW_FILTER } from './FlowsView';
@@ -793,6 +795,7 @@ export default function App() {
       title: 'Monitoramento',
       items: [
         { id: 'briefing', label: 'Painel', icon: LayoutDashboard },
+        { id: 'ask', label: 'Perguntar à IA', icon: MessageCircleQuestion },
         { id: 'executive', label: 'Resumo executivo', icon: Presentation },
         { id: 'insights', label: 'Desempenho', icon: TrendingUp },
         { id: 'status', label: 'Status', icon: Activity },
@@ -1491,6 +1494,8 @@ export default function App() {
         {tab === 'syslogs' && <SyslogsView authFetch={authFetch} isAdmin={isAdmin} pushToast={pushToast} severity={syslogSeverity} onSeverity={setSyslogSeverity} />}
 
         {tab === 'flows' && <FlowsView authFetch={authFetch} switches={switches} sites={sites} filter={flowFilter} onFilter={setFlowFilter} />}
+
+        {tab === 'ask' && <AskView authFetch={authFetch} isAdmin={isAdmin} />}
 
         {tab === 'executive' && <ExecutiveView authFetch={authFetch} onTab={setTab} />}
 

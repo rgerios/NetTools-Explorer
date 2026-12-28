@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, delete, inspect, select, tuple_
 from sqlalchemy.orm import Session
 
+from app.ai.service import remove_old as remove_old_questions
 from app.applog import log_event
 from app.capacity.cloud import refresh_if_due
 from app.capacity.days import run_days
@@ -169,6 +170,7 @@ def run_cleanup() -> int:
                 removed += count
                 if count < DELETE_BATCH:
                     break
+        removed += remove_old_questions(db)
         row = get_settings(db)
         row.last_cleanup_at = datetime.utcnow()
         row.last_cleanup_removed = removed

@@ -14,6 +14,7 @@ def db(monkeypatch):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
+    from app.ai import service as ai
     from app import applog, reset_admin, schema
     from app.database import Base
     from app.detection import anomaly, security
@@ -30,7 +31,7 @@ def db(monkeypatch):
     schema.prepare_database()
     schema.prepare_database()  # runs at every start
     make = sessionmaker(bind=engine, autoflush=False)
-    for module in (collector, rollup, anomaly, names, security, firewall, cloud, days, dependencies, notify, applog, reset_admin, syslog):
+    for module in (collector, rollup, anomaly, names, security, firewall, cloud, days, dependencies, notify, applog, reset_admin, syslog, ai):
         monkeypatch.setattr(module, "SessionLocal", make)
     session = make()
     yield session

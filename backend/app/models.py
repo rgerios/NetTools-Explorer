@@ -933,3 +933,48 @@ class ManualTopologyEdge(Base):
     label: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
 
     diagram: Mapped["ManualTopology"] = relationship(back_populates="edges")
+
+
+class AiSettings(Base):
+    """Single row (id=1): questions to an AI service. Off until somebody turns it on."""
+
+    __tablename__ = "ai_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    provider: Mapped[str] = mapped_column(String(16), default="claude")
+    analysts_can_ask: Mapped[bool] = mapped_column(Boolean, default=False)
+    daily_limit: Mapped[int] = mapped_column(Integer, default=100)  # questions a day, of everybody
+    max_steps: Mapped[int] = mapped_column(Integer, default=8)  # rounds of queries in one question
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=180)
+    retention_days: Mapped[int] = mapped_column(Integer, default=30)  # of the questions kept here
+
+
+class AiProvider(Base):
+    """Key and model of each AI service."""
+
+    __tablename__ = "ai_providers"
+
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)  # key of app.ai.providers.PROVIDERS
+    api_key: Mapped[str] = mapped_column(Text)  # encrypted
+    model: Mapped[str] = mapped_column(String(120))
+
+
+class AiQuestion(Base):
+    """A question and its answer, with real names, as the person saw them."""
+
+    __tablename__ = "ai_questions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    conversation: Mapped[str] = mapped_column(String(36), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(8), default="working")  # working | done | failed | removed
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text, default="")  # or the reason it failed
+    queries: Mapped[list] = mapped_column(JSON, default=list)  # [title], of what was looked up
+    sent: Mapped[list] = mapped_column(JSON, default=list)  # [{title, text}], masked, exactly what went out
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
