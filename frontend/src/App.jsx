@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Bell,
   Building2,
-  Cable,
   CheckCircle2,
   Clock,
   Cpu,
@@ -48,7 +47,6 @@ import {
   Wifi,
   X,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import AlertsView from './AlertsView';
 import AskView from './AskView';
@@ -65,6 +63,7 @@ import NotificationsView from './NotificationsView';
 import FirewallsView from './FirewallsView';
 import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
+import SwitchPortsTab from './SwitchPortsTab';
 import AppLogsView from './AppLogsView';
 import MacsView from './MacsView';
 import ManualTopologyView from './ManualTopologyView';
@@ -1154,121 +1153,7 @@ export default function App() {
 
                     {switchDetailTab === 'lacp' && <SwitchLacpTab sw={selectedSwitch} />}
 
-                    {switchDetailTab === 'ports' && (
-                      <div className="space-y-4">
-                        {/* Hardware Model & Visual Front-Panel LEDs */}
-                        <div className="bg-slate-900 text-slate-50 rounded-2xl p-4 space-y-3 shadow-inner">
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                              <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
-                                Painel Frontal • {selectedSwitch.model || selectedSwitch.vendor}
-                              </div>
-                              <div className="text-xs text-slate-300">
-                                Verde: Conectada • Ciano: Uplink • Vermelho: err-disabled • Cinza: Desconectada
-                              </div>
-                            </div>
-                            {selectedSwitch.image_url && (
-                              <img
-                                src={selectedSwitch.image_url}
-                                alt={selectedSwitch.model || selectedSwitch.name}
-                                className="h-12 rounded-lg border border-slate-700 object-contain bg-white/90 px-2"
-                              />
-                            )}
-                          </div>
-                          <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5 pt-1">
-                            {selectedSwitch.ports?.map((p, idx) => (
-                              <div
-                                key={p.id}
-                                onClick={() => openPortDetail(p)}
-                                title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.poe?.watts ? ` | PoE ${p.poe.watts}W` : ''}${p.is_uplink ? ' | UPLINK' : ''}`}
-                                className={`h-8 rounded-md border flex flex-col items-center justify-center text-[10px] font-mono transition transform hover:scale-105 cursor-pointer ${
-                                  p.status === 'err-disabled'
-                                    ? 'bg-rose-500/35 border-rose-400 text-rose-100'
-                                    : p.is_uplink && p.status === 'up'
-                                    ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200'
-                                    : p.status === 'up'
-                                    ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
-                                    : 'bg-slate-800/80 border-slate-700 text-slate-500 dark:text-slate-400'
-                                }`}
-                              >
-                                <span className={`w-1.5 h-1.5 rounded-full mb-0.5 ${p.status === 'err-disabled' ? 'bg-rose-400' : p.is_uplink ? 'bg-cyan-300' : p.status === 'up' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-                                {idx + 1}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left text-xs">
-                            <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 uppercase tracking-wide text-[10px]">
-                              <tr>
-                                <th className="py-2 pr-3 font-semibold">Porta</th>
-                                <th className="py-2 pr-3 font-semibold">Descrição</th>
-                                <th className="py-2 pr-3 font-semibold">Status</th>
-                                <th className="py-2 pr-3 font-semibold">Tipo / VLAN</th>
-                                {selectedSwitch.hardware && <th className="py-2 pr-3 font-semibold">PoE / SFP</th>}
-                                <th className="py-2 font-semibold">Uplink / Vizinho</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-50 dark:divide-slate-700/40">
-                              {selectedSwitch.ports?.map((p) => (
-                                <tr
-                                  key={p.id}
-                                  onClick={() => openPortDetail(p)}
-                                  className="hover:bg-slate-50 dark:hover:bg-slate-700/40 cursor-pointer"
-                                >
-                                  <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-50">{p.name}</td>
-                                  <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">{p.description || '-'}</td>
-                                  <td className="py-2 pr-3">
-                                    <span
-                                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                                        p.status === 'up'
-                                          ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700'
-                                          : p.status === 'err-disabled'
-                                          ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
-                                          : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
-                                      }`}
-                                    >
-                                      {p.status}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 pr-3">{p.port_type === 'trunk' ? 'Trunk' : `VLAN ${p.native_vlan || '-'}`}</td>
-                                  {selectedSwitch.hardware && <td className="py-2 pr-3">
-                                    {p.sfp?.present ? (
-                                      <span
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
-                                          p.sfp.status === 'warn'
-                                            ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200'
-                                            : 'bg-cyan-50 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                                        }`}
-                                      >
-                                        <Cable className="w-3 h-3" /> {p.sfp.rx_dbm != null ? `${p.sfp.rx_dbm} dBm` : 'SFP'}
-                                      </span>
-                                    ) : p.poe?.watts > 0 ? (
-                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                                        <Zap className="w-3 h-3" /> {p.poe.watts}W
-                                      </span>
-                                    ) : (
-                                      '-'
-                                    )}
-                                  </td>}
-                                  <td className="py-2">
-                                    {p.is_uplink ? (
-                                      <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full font-medium">
-                                        <Wifi className="w-3 h-3" />
-                                        {p.uplink_remote_device ? `${p.uplink_remote_device} (${p.uplink_remote_port})` : 'Uplink'}
-                                      </span>
-                                    ) : (
-                                      '-'
-                                    )}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    )}
+                    {switchDetailTab === 'ports' && <SwitchPortsTab key={selectedSwitch.id} sw={selectedSwitch} onOpenPort={openPortDetail} />}
 
                     {switchDetailTab === 'vlans' && (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
