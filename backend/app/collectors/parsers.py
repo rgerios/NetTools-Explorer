@@ -577,3 +577,243 @@ def parse_neighbors(output: str) -> dict[str, dict[str, str]]:
                 "remote_port": remote_port,
             }
     return neighbors
+
+
+_OS10_PORT_RE = re.compile(
+    r"^(?P<kind>Eth|ethernet|Po|port-channel)\s*(?P<number>\d\S*)\s+(?:(?P<desc>\S.*?)\s+)?(?P<status>up|down)\s+"
+    r"(?P<speed>\d+[KMGT]?|-|auto)(?:\s+(?P<duplex>full|half|auto))?(?:\s+(?P<mode>[A-Z]|-)(?:\s+(?P<vlan>\d+|-))?(?:\s+(?P<tagged>\d[\d,\- ]*|-))?)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_dell_os10_interfaces_status(output: str) -> list[dict[str, Any]]:
+    """`show interface status` of OS10. The table says "Eth 1/1/1" and every
+    other command says "ethernet1/1/1", which is the name kept."""
+    ports: list[dict[str, Any]] = []
+    for raw in output.splitlines():
+        line = raw.strip()
+        if ports and ports[-1]["port_type"] == "trunk" and re.fullmatch(r"[\d,\-]*\d[\d,\-]*", line):
+            ports[-1]["allowed_vlans"] = (ports[-1]["allowed_vlans"] or "") + line
+            continue
+        m = _OS10_PORT_RE.match(line)
+        if not m:
+            continue
+        mode, vlan, tagged = (m["mode"] or "-").upper(), m["vlan"], m["tagged"]
+        trunk = mode == "T"
+        ports.append({
+            "name": ("ethernet" if m["kind"].lower().startswith("eth") else "port-channel") + m["number"],
+            "description": m["desc"],
+            "status": m["status"].lower(),
+            "speed": None if m["speed"] in ("-", "0") else m["speed"],
+            "duplex": m["duplex"].lower() if m["duplex"] else None,
+            # "-" is a port without VLANs of its own: routed, or a member of a port-channel.
+            "port_type": "trunk" if trunk else "access" if mode == "A" else "routed",
+            "native_vlan": int(vlan) if vlan and vlan.isdigit() else None,
+            "allowed_vlans": tagged.replace(" ", "") if trunk and tagged and tagged != "-" else None,
+            "is_uplink": trunk,
+            "uplink_remote_device": None,
+            "uplink_remote_port": None,
+        })
+    return ports
+
+
+def parse_dell_os10_lldp(output: str) -> list[dict[str, Any]]:
+    """`show lldp neighbors` of OS10: local port, name, remote port, chassis.
+    No capability is shown, so a port that is a MAC address is a device."""
+    neighbors: list[dict[str, Any]] = []
+    for line in output.splitlines():
+        m = re.match(r"^\s*(ethernet\S+)\s+(\S.*?)\s+((?:[A-Za-z][A-Za-z\-]*\s)?\S+)\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s*$", line, re.IGNORECASE)
+        if not m:
+            continue
+        local, name, remote, chassis = m.groups()
+        columns = re.split(r"\s{2,}", line.strip())
+        if len(columns) == 4:
+            _, name, remote, _ = columns
+        neighbors.append({
+            "local_port": local, "remote_device": chassis if name.lower() == "not advertised" else name, "remote_port": remote,
+            "remote_ip": None, "platform": None, "capabilities": ["H"] if _MAC_COLON_RE.match(remote) else ["S"],
+        })
+    return neighbors
+
+
+# PowerConnect: g1, e1 or 1/e1 (3500, 5400), 1/g1 or 1/xg1 (6200), Gi1/0/1 (5500, 7000, 8000)
+_PC_PORT = r"(?:\d+/)?(?:xg|xe|g|e|ch)\d+|(?:gi|te|fa|po)\d+(?:/\d+)*"
+_PC_ROW_RE = re.compile(
+    rf"^\s*(?P<port>{_PC_PORT})\s+(?:\S.*?\s+)?(?P<duplex>Full|Half|N/A|Unknown|--)\s+(?P<speed>\d+|Unknown|N/A|--)\s+"
+    r"(?:Auto|Off|On|Enabled|Disabled|N/A|--)\s+(?:(?:On|Off|--)\s+)?(?P<link>Up|Down)\b", re.IGNORECASE,
+)
+_PC_CHANNEL_RE = re.compile(r"^\s*(?P<port>(?:ch|po)\d+)\s+.*?\b(?P<link>Up|Down)\b", re.IGNORECASE)
+
+
+def powerconnect_port_key(name: str) -> str:
+    """The same port, as the tables (g1, ch1) and the configuration
+    (ethernet g1, port-channel 1) write it."""
+    name = re.sub(r"^ethernet\s+", "", name.strip().lower())
+    if m := re.match(r"^(?:ch|po|port-channel)\s*(\d+)$", name):
+        return f"port-channel{m.group(1)}"
+    return normalize_port_name(name)
+
+
+def parse_powerconnect_interfaces_status(output: str) -> list[dict[str, Any]]:
+    """`show interfaces status` of PowerConnect. The newest print the table of
+    OS6; the others have no VLAN there, see apply_powerconnect_config."""
+    if ports := parse_dell_os6_interfaces_status(output):
+        return ports
+    for line in output.splitlines():
+        if m := _PC_ROW_RE.match(line) or _PC_CHANNEL_RE.match(line):
+            row = m.groupdict()
+            duplex, speed = (row.get("duplex") or "").lower(), row.get("speed") or ""
+            ports.append({
+                "name": row["port"], "description": None, "status": row["link"].lower(),
+                "duplex": duplex if duplex in ("full", "half") else None, "speed": speed if speed.isdigit() else None,
+                "port_type": "access", "native_vlan": None, "allowed_vlans": None,
+                "is_uplink": False, "uplink_remote_device": None, "uplink_remote_port": None,
+            })
+    return ports
+
+
+def apply_powerconnect_descriptions(ports: list[dict[str, Any]], output: str) -> None:
+    """`show interfaces description`"""
+    names = {}
+    for line in output.splitlines():
+        if m := re.match(rf"^\s*({_PC_PORT})\s+(\S.*?)\s*$", line, re.IGNORECASE):
+            names[powerconnect_port_key(m.group(1))] = m.group(2)
+    for p in ports:
+        p["description"] = names.get(powerconnect_port_key(p["name"])) or p["description"]
+
+
+def _powerconnect_range(text: str) -> list[str]:
+    """'ethernet g(1-4,6),g9', '1/g1-1/g4' or 'gi1/0/1-4' -> keys of the ports."""
+    kind = "port-channel" if re.search(r"port-channel", text, re.IGNORECASE) else ""
+    text = re.sub(r"(?i)\b(?:range|ethernet|port-channel)\b|\s", "", text)
+    text = re.sub(r"([^\s,()]+)\(([\d,\-]+)\)", lambda m: ",".join(m[1] + part for part in m[2].split(",")), text)
+    out: list[str] = []
+    prefix = ""
+    for part in filter(None, text.split(",")):
+        m = re.fullmatch(r"(.*?)(\d+)(?:-(?:.*?)(\d+))?", part)
+        if not m:
+            continue
+        prefix = m[1] or prefix
+        out += [powerconnect_port_key(f"{kind}{prefix}{n}") for n in range(int(m[2]), min(int(m[3] or m[2]), int(m[2]) + 512) + 1)]
+    return out
+
+
+def _powerconnect_vlans(text: str) -> set[int]:
+    out: set[int] = set()
+    for first, last in re.findall(r"(\d+)(?:-(\d+))?", text):
+        out.update(range(int(first), min(int(last or first), 4094) + 1))
+    return out
+
+
+def apply_powerconnect_config(ports: list[dict[str, Any]], output: str) -> None:
+    """Mode and VLANs of each port, from the running-config. Only what is
+    written there: the rest is the default of the switch, access."""
+    by_key: dict[str, dict[str, Any]] = {}
+    current: list[str] = []
+    for raw in output.splitlines():
+        line = raw.strip().lower()
+        if m := re.match(r"^interface\s+(.+)$", line):
+            current = _powerconnect_range(m.group(1))
+        elif line in ("exit", "!"):
+            current = []
+        if not line.startswith("switchport"):
+            continue
+        for key in current:
+            c = by_key.setdefault(key, {"mode": "access", "access": None, "native": None, "tagged": set(), "all": False})
+            if m := re.match(r"switchport mode (access|trunk|general)", line):
+                c["mode"] = m[1]
+            elif m := re.match(r"switchport access vlan (\d+)", line):
+                c["access"] = int(m[1])
+            elif m := re.match(r"switchport (?:trunk native vlan|general pvid) (\d+)", line):
+                c["native"] = int(m[1])
+            elif m := re.match(r"switchport (trunk|general) allowed vlan (?:(add|remove)\s+)?(all|[\d,\-]+)(.*)", line):
+                if m[1] == "general" and "tagged" not in m[4].split():
+                    continue  # untagged is the VLAN of the port itself
+                if m[3] == "all":
+                    c["all"] = m[2] != "remove"
+                elif m[2] == "remove":
+                    c["tagged"] -= _powerconnect_vlans(m[3])
+                else:
+                    c["tagged"] |= _powerconnect_vlans(m[3])
+    for p in ports:
+        c = by_key.get(powerconnect_port_key(p["name"]))
+        if c is None:
+            continue
+        trunk = c["mode"] == "trunk" or (c["mode"] == "general" and bool(c["tagged"] or c["all"]))
+        p["port_type"] = "trunk" if trunk else "access"
+        p["is_uplink"] = trunk
+        p["native_vlan"] = c["access"] if c["mode"] == "access" else c["native"]
+        p["allowed_vlans"] = ("all" if c["all"] else _vlan_text(c["tagged"])) if trunk else None
+
+
+def _vlan_text(vlans: set[int]) -> Optional[str]:
+    parts: list[list[int]] = []
+    for v in sorted(vlans):
+        if parts and v == parts[-1][1] + 1:
+            parts[-1][1] = v
+        else:
+            parts.append([v, v])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in parts) or None
+
+
+def parse_powerconnect_vlans(output: str) -> list[dict[str, Any]]:
+    """`show vlan`. The columns change with the model: number and name come
+    first in all of them, and long lists of ports go on in the next lines."""
+    vlans: list[dict[str, Any]] = []
+    in_table = False
+    for line in output.splitlines():
+        if re.match(r"^\s*vlan\b.*\bname\b", line, re.IGNORECASE):
+            in_table = True
+            continue
+        m = re.match(r"^\s*(\d{1,4})\s+(\S.*?)(?:\s{2,}(.*))?$", line)
+        if not in_table or not m or not 1 <= int(m[1]) <= 4094:
+            continue
+        name, rest = m[2], m[3] or ""
+        # A single space before the ports: keep only the name.
+        name = re.sub(rf"\s+(?:{_PC_PORT})\b.*$", "", name, flags=re.IGNORECASE)
+        kind = re.search(r"\b(default|static|dynamic|permanent|other)\b", rest, re.IGNORECASE)
+        vlans.append({"vlan_id": int(m[1]), "name": name, "status": kind[1].lower() if kind else "active"})
+    return vlans
+
+
+def parse_powerconnect_mac_table(output: str) -> list[dict[str, Any]]:
+    """`show bridge address-table` or `show mac address-table`: the port comes
+    before or after the type, depending on the model."""
+    entries: list[dict[str, Any]] = []
+    for line in output.splitlines():
+        m = re.match(r"^\s*(\d+)\s+((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|(?:[0-9a-f]{4}\.){2}[0-9a-f]{4})\s+(.+)$", line, re.IGNORECASE)
+        if not m:
+            continue
+        words = m[3].split()
+        port = next((w for w in words if re.fullmatch(_PC_PORT, w, re.IGNORECASE)), None)
+        if port:
+            kind = next((w.lower() for w in words if w.isalpha() and w != port), "dynamic")
+            entries.append({"vlan_id": int(m[1]), "mac_address": m[2].lower(), "entry_type": kind, "port_name": port})
+    return entries
+
+
+def parse_powerconnect_lldp(output: str) -> list[dict[str, Any]]:
+    """`show lldp neighbors`, cut by the columns of its own header."""
+    neighbors: list[dict[str, Any]] = []
+    header, spans = "", []
+    for line in output.splitlines():
+        if re.match(r"^\s*-{2,}(\s+-{2,})+\s*$", line):
+            spans = _dell_column_spans(line)
+            continue
+        if not spans:
+            header = line if re.search(r"\bport\b.*\bdevice", line, re.IGNORECASE) else header
+            continue
+        # By order, since the titles are not always above their dashes.
+        titles = re.split(r"\s{2,}", header.strip().lower())
+        row = {t: line[a:(spans[i + 1][0] if i + 1 < len(spans) else None)].strip() for i, (t, (a, _)) in enumerate(zip(titles, spans))}
+        local = next(iter(row.values()), "")
+        if not re.fullmatch(_PC_PORT, local, re.IGNORECASE):
+            continue
+        device, remote = row.get("device id", ""), row.get("port id", "")
+        codes = {x.strip().upper() for x in row.get("capabilities", "").split(",")}
+        kind = "Phone" if "T" in codes else "Switch" if codes & {"B", "R"} and "W" not in codes else "Host"
+        neighbors.append({
+            "local_port": local, "remote_device": row.get("system name") or device or "Desconhecido", "remote_port": remote or "-",
+            "remote_ip": None, "platform": None, "capabilities": [kind],
+        })
+    return neighbors

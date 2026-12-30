@@ -4,17 +4,18 @@ to run. Nothing here is sent to the equipment."""
 import re
 from typing import Any, Optional
 
+from app.collectors.vendor_profiles import get_vendor_profile
 from app.models import SwitchPort
 
 _COUNTERS = {
     "in_packets": r"(\d+) packets input|(\d+) input packets",
     "out_packets": r"(\d+) packets output|(\d+) output packets",
     "input_errors": r"(\d+) input errors?\b",
-    "crc_errors": r"(\d+) CRC\b",
+    "crc_errors": r"(\d+) CRC\b|FCS Errors:\s*(\d+)",
     "output_drops": r"Total output drops:\s*(\d+)|(\d+) output discards?\b",
     "collisions": r"(\d+) collisions?\b",
 }
-VENDORS = {"cisco_ios": "Cisco IOS", "cisco_nxos": "Cisco NX-OS", "dell_os6": "Dell OS6", "dell_os10": "Dell OS10"}
+VENDORS = {"cisco_ios": "Cisco IOS", "cisco_nxos": "Cisco NX-OS", "dell_os6": "Dell OS6", "dell_os10": "Dell OS10", "dell_powerconnect": "Dell PowerConnect"}
 
 
 def parse_counters(output: str) -> Optional[dict[str, Optional[int]]]:
@@ -30,8 +31,11 @@ def commands(vendor: str, port: SwitchPort) -> dict[str, Any]:
     p, edge = port.name, "spanning-tree port type edge" if vendor in ("cisco_nxos", "dell_os10") else "spanning-tree portfast"
     enter, blocks = "configure" if vendor == "dell_os6" else "configure terminal", []
     inside = lambda *lines: "\n".join([enter, f"interface {p}", *(f" {x}" for x in lines), "end"])  # noqa: E731
-    if vendor in VENDORS:
-        blocks.append(("show", "Consultar a porta", "Só mostra informações.", f"show interfaces {p}\nshow interfaces status" if vendor != "cisco_nxos" else f"show interface {p}\nshow interface status"))
+    if vendor == "dell_powerconnect":
+        # The way to change a port was not checked in every generation.
+        blocks.append(("show", "Consultar a porta", "Só mostra informações.", get_vendor_profile(vendor).interface_detail_cmd(p)))
+    elif vendor in VENDORS:
+        blocks.append(("show", "Consultar a porta", "Só mostra informações.", f"show interfaces {p}\nshow interfaces status" if vendor not in ("cisco_nxos", "dell_os10") else f"show interface {p}\nshow interface status"))
         if port.status == "err-disabled":
             blocks.append(("recover", "Recuperar porta em err-disabled", "Descubra a causa antes, ou ela será bloqueada de novo.", inside("shutdown", "no shutdown")))
         if "half" in (port.duplex or ""):

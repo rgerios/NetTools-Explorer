@@ -728,7 +728,9 @@ export default function App() {
         await fetchStatusSummary();
         await fetchTopology();
         if (selectedSwitch?.id === id) await fetchSwitchDetail(id);
-        pushToast('Coleta concluída com sucesso.', 'success');
+        const { ports_collected: found } = await res.json();
+        if (found === 0) pushToast('O switch respondeu, mas nenhuma porta foi reconhecida. Confira o fabricante no cadastro e veja o motivo em Logs da aplicação.', 'error');
+        else pushToast('Coleta concluída com sucesso.', 'success');
       }
     } catch {
       pushToast('Sem conexão com o servidor.', 'error');
@@ -1661,6 +1663,7 @@ export default function App() {
                     <option value="cisco_nxos">Cisco NX-OS</option>
                     <option value="dell_os6">Dell N-Series (OS6 / Classic CLI)</option>
                     <option value="dell_os10">Dell OS10 (PowerSwitch)</option>
+                    <option value="dell_powerconnect">Dell PowerConnect (legado)</option>
                     <option value="extreme_exos">Extreme EXOS</option>
                     <option value="juniper_junos">Juniper Junos</option>
                   </select>

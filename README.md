@@ -152,6 +152,7 @@ O banco e a API direta só atendem o próprio servidor.
 | Cisco IOS, IOS-XE | ✅ | ✅ | se o modelo tiver |
 | Cisco NX-OS | comandos do IOS | comandos do IOS | se o modelo tiver |
 | Dell N-Series (OS6) | ✅ | ✅ | ✅ |
+| Dell PowerConnect (legado) | 3500, 5400, 5500, 6200, 7000 e 8000, a confirmar em switch real | a confirmar em switch real | não |
 | Dell OS10 | ✅ | a confirmar em switch real | ✅ |
 | Extreme EXOS, Juniper Junos | experimental | experimental | se o modelo tiver |
 

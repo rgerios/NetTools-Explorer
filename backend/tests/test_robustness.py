@@ -129,7 +129,7 @@ def test_telnet_uses_drivers_that_exist():
 
     from app.collectors.switch_collector import _resolve_netmiko_device_type as resolve
 
-    for vendor in ("cisco_ios", "cisco_nxos", "dell_os6", "extreme_exos", "juniper_junos"):
+    for vendor in ("cisco_ios", "cisco_nxos", "dell_os6", "dell_powerconnect", "extreme_exos", "juniper_junos"):
         assert resolve(vendor, "telnet") in CLASS_MAPPER and resolve(vendor, "ssh") in CLASS_MAPPER
     with pytest.raises(RuntimeError, match="SSH"):
         resolve("dell_os10", "telnet")

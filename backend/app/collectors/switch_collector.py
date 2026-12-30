@@ -8,13 +8,15 @@ from netmiko.ssh_dispatcher import CLASS_MAPPER
 from sqlalchemy.orm import Session
 
 from app.applog import log_event
-from app.collectors import hardware
+from app.collectors import hardware, legacy_ssh  # noqa: F401  (legacy_ssh registers the PowerConnect driver)
 from app.collectors.parsers import (
     classify_neighbor_capabilities,
     normalize_port_name,
     parse_cdp_neighbors_detail,
     parse_dell_lldp_remote_device_summary,
+    parse_dell_os10_lldp,
     parse_lldp_neighbors_detail,
+    parse_powerconnect_lldp,
     parse_stp_changes,
 )
 from app.collectors.vendor_profiles import get_vendor_profile
@@ -70,7 +72,7 @@ def fetch_port_detail(switch: Switch, port_name: str) -> str:
     with ConnectHandler(**conn_params) as conn:
         if switch.enable_secret:
             conn.enable()
-        return conn.send_command(command)
+        return "\n\n".join(conn.send_command(line) for line in command.splitlines())
 
 
 def fetch_resource_usage(switch: Switch) -> Optional[dict[str, Any]]:
@@ -153,7 +155,16 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
 
             int_out = conn.send_command(profile.interfaces_status_cmd)
             vlan_out = conn.send_command(profile.vlan_cmd)
-            mac_out = conn.send_command(profile.mac_table_cmd)
+            macs_data = profile.parse_mac_table(conn.send_command(profile.mac_table_cmd))
+            if not macs_data and profile.mac_table_alt_cmd:
+                macs_data = profile.parse_mac_table(conn.send_command(profile.mac_table_alt_cmd))
+
+            ports_data = profile.parse_interfaces_status(int_out)
+            for command, complete in profile.port_extras if ports_data else ():
+                try:
+                    complete(ports_data, conn.send_command(command))
+                except Exception as exc:
+                    log_event(level="warning", source="collector", switch_id=switch.id, message=f"Falha em '{command}' de {switch.name}: {exc}")
 
             neighbors_raw: list[dict[str, Any]] = []
             if profile.neighbors_kind == "cdp_lldp":
@@ -163,6 +174,11 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
             elif profile.neighbors_kind == "lldp_summary":
                 lldp_out = conn.send_command("show lldp remote-device all")
                 neighbors_raw = parse_dell_lldp_remote_device_summary(lldp_out)
+            elif profile.neighbors_kind == "os10":
+                neighbors_raw = parse_dell_os10_lldp(conn.send_command("show lldp neighbors"))
+            elif profile.neighbors_kind == "powerconnect":
+                neighbors_raw = parse_dell_lldp_remote_device_summary(conn.send_command("show lldp remote-device all"))
+                neighbors_raw = neighbors_raw or parse_powerconnect_lldp(conn.send_command("show lldp neighbors"))
 
             stp_data: list[dict[str, Any]] = []
             if profile.stp_cmd and profile.parse_stp:
@@ -192,11 +208,16 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
                         message=f"Falha ao coletar Spanning-Tree de {switch.name}: {exc}",
                     )
 
-        ports_data = profile.parse_interfaces_status(int_out)
+        if not ports_data:
+            log_event(
+                level="warning",
+                source="collector",
+                switch_id=switch.id,
+                message=f"Nenhuma porta reconhecida em {switch.name}. Confira o fabricante no cadastro. Início da resposta a '{profile.interfaces_status_cmd}': {int_out.strip()[:300] or 'vazia'}",
+            )
         if not ports_data and db.query(SwitchPort.id).filter(SwitchPort.switch_id == switch.id).first():
             raise RuntimeError("nenhuma porta reconhecida na resposta; os dados anteriores foram mantidos")
         vlans_data = profile.parse_vlans(vlan_out)
-        macs_data = profile.parse_mac_table(mac_out)
         neighbors_by_port = {normalize_port_name(n["local_port"]): n for n in neighbors_raw}
 
         for p in ports_data:

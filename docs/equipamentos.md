@@ -11,6 +11,10 @@ A coleta usa SSH (recomendado) ou Telnet e só envia comandos de leitura (`show`
 - Preencha a senha de `enable` se o equipamento pedir.
 - Libere o acesso do servidor à porta 22 (ou 23) e ao ping.
 
+**Se as portas não aparecerem**, confira o **fabricante** no cadastro. Quando a tabela de portas não é reconhecida, a coleta avisa, e **Logs da aplicação** mostra o começo da resposta do switch.
+
+**Dell PowerConnect (legado)**: escolha esse fabricante para as linhas 3500, 5400, 5500, 6200, 7000 e 8000. O SSH delas só aceita algoritmos antigos (SHA-1), que a aplicação usa apenas na conexão com esses switches. Deixe a gerência deles em uma VLAN restrita. Se o SSH estiver desligado no switch, há a opção de Telnet, que passa a senha sem criptografia.
+
 ## SNMP
 Opcional, em cada switch. Traz o que o SSH não coleta: fontes, ventoinhas, temperatura, PoE, módulos SFP, LACP, erros por porta e a tabela ARP. Aceita **v2c** e **v3**, e a aplicação só faz leituras.
 
