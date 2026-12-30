@@ -15,6 +15,7 @@ from app.detection.anomaly import alert_out
 from app.detection.baseline import get_settings, learning_status
 from app.detection.security import RULES, security_rules
 from app.firewall.correlate import firewall_view
+from app.flows.exporters import switches_by_agent
 from app.models import AdminPair, Alert, CalendarException, SecurityException, Switch, User
 from app.wifi import ALERT_KINDS as WIFI_KINDS
 
@@ -67,7 +68,7 @@ class CalendarIn(BaseModel):
 
 
 def _switches(db: Session) -> dict:
-    return {s.ip_address: s for s in db.query(Switch)}
+    return switches_by_agent(db)
 
 
 def _settings_out(db: Session) -> dict:

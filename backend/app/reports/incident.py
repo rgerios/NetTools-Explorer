@@ -7,7 +7,8 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.detection.anomaly import METRIC_LABEL, format_value
-from app.models import Alert, AlertLink, FlowRecord, InterfaceTraffic, NotificationChannel, NotificationEvent, Switch, SyslogMessage
+from app.flows.exporters import switches_by_agent
+from app.models import Alert, AlertLink, FlowRecord, InterfaceTraffic, NotificationChannel, NotificationEvent, SyslogMessage
 from app.wifi import ALERT_KINDS as WIFI_KINDS
 
 BEFORE = timedelta(minutes=10)
@@ -59,10 +60,10 @@ def timeline(db: Session, alert: Alert, now: Optional[datetime] = None) -> dict[
     def add(at: datetime, kind: str, title: str, text: str = "") -> None:
         steps.append({"at": at, "kind": kind, "title": title, "text": text})
 
-    switches = {s.ip_address: s for s in db.query(Switch)}
+    switches = switches_by_agent(db)
     if alert.kind == "traffic":
         for n, k in enumerate(alert.links):
-            name = f"{k.interface.name or f'ifIndex {k.interface.if_index}'} de {getattr(switches.get(k.interface.agent_ip), 'name', k.interface.agent_ip)}"
+            name = f"{k.interface.name or f'Interface {k.interface.if_index}'} de {getattr(switches.get(k.interface.agent_ip), 'name', k.interface.agent_ip)}"
             add(k.started_at, "start" if n == 0 else "spread", "Tráfego acima do normal" if n == 0 else "Outro link afetado", f"{name}, {METRIC_LABEL[k.metric]}, normal {format_value(k.expected, k.metric)}")
             at = _link_peak(db, k, end)
             if at:

@@ -1,6 +1,7 @@
 """Names and roles of the interfaces sFlow identifies only by ifIndex."""
 
 import ipaddress
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from typing import Optional
@@ -8,7 +9,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.collectors.parsers import normalize_port_name
-from app.models import FlowRecord, KnownNetwork, MacEntry, SflowExporter, SflowInterface, Switch, SwitchPort
+from app.flows.exporters import link_by_configuration, switches_by_agent
+from app.models import FlowRecord, KnownNetwork, MacEntry, SflowExporter, SflowInterface, SwitchHardware, SwitchPort
 
 LOOKBACK = timedelta(hours=24)
 # Share of the MACs seen on an ifIndex that must agree on the port.
@@ -22,15 +24,16 @@ def norm_mac(mac: str) -> str:
 def ports_by_mac(db: Session, since: datetime) -> dict[tuple[str, int], str]:
     """The switch says in which port it learned each MAC, and sFlow in which
     ifIndex that MAC came in. Crossing both names the ifIndex on any vendor."""
+    switches = {ip: s.id for ip, s in switches_by_agent(db).items()}
     learned = {(m.switch_id, norm_mac(m.mac_address)): m.port_name for m in db.query(MacEntry)}
     votes: dict[tuple[str, int], Counter] = defaultdict(Counter)
     seen = (
-        db.query(FlowRecord.switch_id, FlowRecord.agent_ip, FlowRecord.input_if, FlowRecord.src_mac)
+        db.query(FlowRecord.agent_ip, FlowRecord.input_if, FlowRecord.src_mac)
         .filter(FlowRecord.bucket >= since, FlowRecord.input_if.isnot(None), FlowRecord.src_mac.isnot(None))
         .distinct()
     )
-    for switch_id, agent, index, mac in seen:
-        port = learned.get((switch_id, mac))
+    for agent, index, mac in seen:
+        port = learned.get((switches.get(agent), mac))
         if port:
             votes[(agent, index)][port] += 1
     names = {}
@@ -51,9 +54,70 @@ def port_role(port: SwitchPort, exporting: set[str]) -> str:
     return "internal" if _short(port.uplink_remote_device) in exporting else "edge"
 
 
+def names_by_order(rows: list[SflowInterface], ports: list[str]) -> dict[int, str]:
+    """ifIndex -> port, for the ones nothing identified. Switches number the
+    ports of a kind in sequence: when at least two known ones keep the same
+    distance between number and ifIndex, and none disagrees, the others of
+    that kind follow. Only ports the switch really listed."""
+    split = lambda name: re.fullmatch(r"(.*?)(\d+)", normalize_port_name(name))  # noqa: E731
+    known: dict[str, set[tuple[int, int]]] = defaultdict(set)
+    for i in rows:
+        if i.name and i.name_source != "order" and (m := split(i.name)):
+            known[m[1]].add((i.if_index, int(m[2])))
+    taken_index = {i.if_index for i in rows if i.name and i.name_source != "order"}
+    taken_name = {normalize_port_name(i.name) for i in rows if i.name and i.name_source != "order"}
+    out: dict[int, str] = {}
+    repeated = set()
+    for name in ports:
+        m = split(name)
+        pairs = known.get(m[1], set()) if m else set()
+        distances = {index - number for index, number in pairs}
+        if len(pairs) < 2 or len(distances) != 1 or normalize_port_name(name) in taken_name:
+            continue
+        index = next(iter(distances)) + int(m[2])
+        if index in out:
+            repeated.add(index)
+        if index not in taken_index:
+            out[index] = name
+    return {index: name for index, name in out.items() if index not in repeated}
+
+
+def name_interfaces(db: Session) -> None:
+    """Without commit. A name given by a person or by the switch in its own
+    sFlow is never replaced; then SNMP, then the MACs, then the sequence."""
+    switches = switches_by_agent(db)
+    learned = ports_by_mac(db, datetime.utcnow() - LOOKBACK)
+    snmp = {r.switch_id: (r.data or {}).get("if_names", {}) for r in db.query(SwitchHardware)}
+    ports: dict[int, list[str]] = defaultdict(list)
+    for switch_id, name in db.query(SwitchPort.switch_id, SwitchPort.name):
+        ports[switch_id].append(name)
+    by_agent: dict[str, list[SflowInterface]] = defaultdict(list)
+    for i in db.query(SflowInterface):
+        by_agent[i.agent_ip].append(i)
+    for agent, rows in by_agent.items():
+        switch = switches.get(agent)
+        told = snmp.get(switch.id, {}) if switch else {}
+        free = [i for i in rows if i.name_source not in ("manual", "sflow")]
+        for i in free:
+            if name := told.get(str(i.if_index)):
+                i.name, i.name_source = name[:64], "snmp"
+            elif i.name_source != "snmp" and (agent, i.if_index) in learned:
+                i.name, i.name_source = learned[(agent, i.if_index)], "mac"
+        if switch:
+            guessed = names_by_order(rows, ports[switch.id])
+            for i in free:
+                if i.name_source == "order" or not i.name:
+                    name = guessed.get(i.if_index)
+                    i.name, i.name_source = (name, "order") if name else (None, None)
+
+
 def sync_interfaces(db: Session) -> None:
+    link_by_configuration(db)
+    db.flush()
+    name_interfaces(db)
+    db.flush()
     since = datetime.utcnow() - LOOKBACK
-    switches = {s.ip_address: s for s in db.query(Switch)}
+    switches = switches_by_agent(db)
     # Only switches sending flow samples count their side of a link.
     exporting = set()
     for e in db.query(SflowExporter).filter(SflowExporter.last_flow_at >= since, SflowExporter.authorized.isnot(False)):
@@ -61,10 +125,7 @@ def sync_interfaces(db: Session) -> None:
             exporting |= {_short(switches[e.agent_ip].name), _short(switches[e.agent_ip].hostname)}
     exporting.discard("")
     ports = {(p.switch_id, normalize_port_name(p.name)): p for p in db.query(SwitchPort)}
-    learned = ports_by_mac(db, since)
     for i in db.query(SflowInterface):
-        if i.name_source in (None, "mac") and (i.agent_ip, i.if_index) in learned:
-            i.name, i.name_source = learned[(i.agent_ip, i.if_index)], "mac"
         switch = switches.get(i.agent_ip)
         port = ports.get((switch.id, normalize_port_name(i.name))) if switch and i.name else None
         if port:

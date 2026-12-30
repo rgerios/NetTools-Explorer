@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.analytics.environment import _metric_summary, _up
 from app.capacity.links import FINE_DAYS, links_usage
 from app.detection.anomaly import alert_out
+from app.flows.exporters import switches_by_agent
 from app.models import Alert, Switch, SwitchMetric
 
 TOP = 5
@@ -118,7 +119,7 @@ def _story(r: dict) -> list[str]:
 
 def build(db: Session, start: datetime, end: datetime, now: datetime, goal: float, details: bool = True) -> dict[str, Any]:
     until = min(end, now)
-    switches = {s.ip_address: s for s in db.query(Switch)}
+    switches = switches_by_agent(db)
     rows = _alerts(db, start, until).order_by(Alert.started_at.desc()).all()
     incidents = []
     for row in rows:

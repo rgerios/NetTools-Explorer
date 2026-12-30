@@ -397,7 +397,11 @@ class SflowExporter(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     agent_ip: Mapped[str] = mapped_column(String(45), unique=True)
     source_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
-    # NULL = automatic: accepted when the address is a registered switch.
+    # The switch, when it is not registered by this address: found in the saved
+    # configurations, or chosen by a person. See app/flows/exporters.py.
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), nullable=True)
+    switch_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # NULL = automatic: accepted when it is one of the registered switches.
     authorized: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     first_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     last_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -430,7 +434,7 @@ class SflowInterface(Base):
     agent_ip: Mapped[str] = mapped_column(String(45))
     if_index: Mapped[int] = mapped_column(BigInteger)
     name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    name_source: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)  # manual | sflow | mac
+    name_source: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)  # manual | sflow | snmp | mac | order
     speed_bps: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     capacity_bps: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)  # contracted, when below the port speed
     oper_up: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)

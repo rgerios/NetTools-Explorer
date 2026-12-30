@@ -11,6 +11,7 @@ from app.database import SessionLocal
 from app.detection.baseline import METRICS, WINDOW, enough_days, get_settings, learned, limit_of, refresh_baselines, slot_of
 from app.detection.evidence import collect, fingerprint, hypothesis
 from app.detection.security import RULES
+from app.flows.exporters import switches_by_agent
 from app.models import (
     Alert,
     AlertLink,
@@ -20,7 +21,6 @@ from app.models import (
     InterfaceTraffic,
     RollupState,
     SflowInterface,
-    Switch,
 )
 from app.wifi import ALERT_KINDS as WIFI_KINDS
 
@@ -98,12 +98,12 @@ def _severity(link: AlertLink, interface: SflowInterface, s: DetectionSettings) 
 def _in_maintenance(db: Session, bucket: datetime) -> tuple[bool, set[str]]:
     """Whether everything is in maintenance, or else the agents that are."""
     rows = (
-        db.query(CalendarException.switch_id, Switch.ip_address)
-        .outerjoin(Switch, Switch.id == CalendarException.switch_id)
+        db.query(CalendarException.switch_id)
         .filter(CalendarException.kind == "maintenance", CalendarException.starts_at < bucket + WINDOW, CalendarException.ends_at > bucket)
         .all()
     )
-    return any(sid is None for sid, _ in rows), {ip for _, ip in rows if ip}
+    stopped = {sid for (sid,) in rows}
+    return None in stopped, {ip for ip, s in switches_by_agent(db).items() if s.id in stopped} if stopped else set()
 
 
 def _describe(db: Session, alert: Alert, link: AlertLink, until: datetime) -> None:
@@ -225,7 +225,7 @@ def alert_out(alert: Alert, switches: dict[str, Any], detail: bool = False) -> d
     links = [
         {
             "interface_id": k.interface_id,
-            "name": k.interface.name or f"ifIndex {k.interface.if_index}",
+            "name": k.interface.name or f"Interface {k.interface.if_index}",
             "switch_id": getattr(switches.get(k.interface.agent_ip), "id", None),
             "switch_name": getattr(switches.get(k.interface.agent_ip), "name", k.interface.agent_ip),
             "site_name": getattr(getattr(switches.get(k.interface.agent_ip), "site", None), "name", None),
@@ -259,7 +259,7 @@ def alert_out(alert: Alert, switches: dict[str, Any], detail: bool = False) -> d
 
 
 def alert_findings(db: Session) -> list[dict[str, Any]]:
-    switches = {sw.ip_address: sw for sw in db.query(Switch)}
+    switches = switches_by_agent(db)
     out = []
     # Traffic already accepted as normal is not a problem to act on.
     for a in db.query(Alert).filter(Alert.ended_at.is_(None), or_(Alert.verdict.is_(None), Alert.verdict != "expected")).order_by(Alert.started_at):

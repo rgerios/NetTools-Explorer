@@ -27,7 +27,8 @@ WITH points AS (
         ((extract(isodow FROM l.local) - 1) * 24 + extract(hour FROM l.local))::int AS slot
     FROM interface_traffic t
     JOIN sflow_interfaces i ON i.id = t.interface_id
-    LEFT JOIN switches s ON s.ip_address = i.agent_ip
+    LEFT JOIN sflow_exporters e ON e.agent_ip = i.agent_ip
+    LEFT JOIN switches s ON s.id = coalesce((SELECT r.id FROM switches r WHERE r.ip_address = i.agent_ip), e.switch_id)
     CROSS JOIN LATERAL (SELECT (t.bucket AT TIME ZONE 'UTC') AT TIME ZONE :tz AS local) l
     CROSS JOIN LATERAL (VALUES
         ('in_bps', t.in_bytes * 8 / t.counter_seconds), ('out_bps', t.out_bytes * 8 / t.counter_seconds),

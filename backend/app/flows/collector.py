@@ -13,9 +13,10 @@ from sqlalchemy import func, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database import SessionLocal
+from app.flows.exporters import switches_by_agent
 from app.flows.sflow import CounterSample, Datagram, FlowSample, parse_datagram
 from app.flows.tracking import SequenceTracker, counter_delta
-from app.models import FlowRecord, InterfaceTraffic, RollupState, SflowExporter, SflowExporterHour, SflowInterface, Switch
+from app.models import FlowRecord, InterfaceTraffic, RollupState, SflowExporter, SflowExporterHour, SflowInterface
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ class Directory:
     @classmethod
     def load(cls, db) -> "Directory":
         d = cls(
-            switch_by_ip={ip: sid for sid, ip in db.query(Switch.id, Switch.ip_address)},
+            switch_by_ip={ip: s.id for ip, s in switches_by_agent(db).items()},
             authorized=dict(db.query(SflowExporter.agent_ip, SflowExporter.authorized).all()),
         )
         for i in db.query(SflowInterface):

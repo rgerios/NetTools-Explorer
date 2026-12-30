@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.demo_data import is_demo_address
 from app.detection.baseline import expected_series
-from app.models import AutomationSettings, InterfaceTraffic, SflowExporter, SflowExporterHour, SflowInterface, Switch
+from app.flows.exporters import switches_by_agent
+from app.models import AutomationSettings, InterfaceTraffic, SflowExporter, SflowExporterHour, SflowInterface
 
 # Loss above this share of the datagrams is worth a warning.
 LOSS_WARN_PCT = 1.0
@@ -33,7 +34,7 @@ def _status(e: SflowExporter, accepted: bool, silent_after: int, now: datetime) 
 
 
 def exporters_health(db: Session, now: datetime) -> list[dict[str, Any]]:
-    switches = {s.ip_address: s for s in db.query(Switch)}
+    switches = switches_by_agent(db)
     silent_after = _silent_after(db)
     hours = {
         r[0]: r[1:]
@@ -63,6 +64,7 @@ def exporters_health(db: Session, now: datetime) -> list[dict[str, Any]]:
                 "source_ip": e.source_ip,
                 "switch_id": sw.id if sw else None,
                 "switch_name": sw.name if sw else None,
+                "registered": sw is not None and sw.ip_address == e.agent_ip,
                 "status": _status(e, accepted, silent_after, now),
                 "accepted": accepted,
                 "last_seen": e.last_seen,
@@ -113,7 +115,7 @@ def interfaces_health(db: Session, now: datetime, hours: int) -> list[dict[str, 
         .filter(t.resolution == 60, t.bucket >= now - timedelta(hours=hours))
         .group_by(t.interface_id)
     }
-    switches = {s.ip_address: s.name for s in db.query(Switch)}
+    switches = {ip: s.name for ip, s in switches_by_agent(db).items()}
     out = []
     for i in db.query(SflowInterface).order_by(SflowInterface.agent_ip, SflowInterface.if_index):
         if i.agent_ip not in switches and is_demo_address(i.agent_ip):

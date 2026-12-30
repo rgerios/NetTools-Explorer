@@ -376,6 +376,8 @@ def build(raw: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         **r.identity(), "temperatures": temperatures, "temperature_c": max((t["celsius"] for t in temperatures), default=None), "temp_status": _worst(t["status"] for t in known) if known else "unknown",
         "fans": r.fans(sensors), "power_supplies": r.supplies(), "poe": poe, "stack": r.stack(), "lags": r.lags(),
         "ports": [{"names": sorted({normalize_port_name(t) for t in (r.names[i], _text(r.row("if_descr", (i,)))) if t}), **v} for i, v in ports.items() if i in r.names],
+        # ifIndex -> name, for the interfaces sFlow only numbers.
+        "if_names": {str(i): name for i, name in r.names.items() if name},
         "failed": raw["failed"],
     }
     return data, r.arp()
@@ -455,6 +457,6 @@ def shown(sw: Switch, row: Optional[SwitchHardware]) -> tuple[Optional[dict[str,
         }
         for lag in d["lags"]
     ]
-    hardware = {k: v for k, v in d.items() if k not in ("ports", "lags", "stack")}
+    hardware = {k: v for k, v in d.items() if k not in ("ports", "lags", "stack", "if_names")}
     hardware |= {"source": "snmp", "read_at": row.read_at, "stack": {"enabled": bool(d["stack"]), "members": d["stack"]}}
     return hardware, lags, {name: {k: v for k, v in p.items() if k != "names"} for p in d["ports"] for name in p["names"]}

@@ -11,6 +11,7 @@ from sqlalchemy import and_, distinct, func, or_
 from sqlalchemy.orm import Session
 
 from app.analytics.environment import _bucket_col, _bucket_range, bucket_seconds_for
+from app.flows.exporters import switches_by_agent
 from app.flows.inventory import NetworkNames, norm_mac
 from app.flows.names import AppNames, host_names
 from app.models import AutomationSettings, FlowRecord, FlowRollup, InterfaceTraffic, MacEntry, SflowInterface, Site, Switch, SwitchPort
@@ -392,8 +393,8 @@ def build_flow_overview(
         "service_label": next((r["label"] for r in service_rows if r["key"] == scope.service), scope.service),
         "link": link and {
             "id": link.id,
-            "name": link.name or f"ifIndex {link.if_index}",
-            "switch_name": next((s.name for s in db.query(Switch).filter(Switch.ip_address == link.agent_ip)), link.agent_ip),
+            "name": link.name or f"Interface {link.if_index}",
+            "switch_name": getattr(switches_by_agent(db).get(link.agent_ip), "name", link.agent_ip),
             "speed_bps": link.speed_bps,
             "measured_bytes": _measured(db, period, scope),
         },

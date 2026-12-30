@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.analytics.flows import Scope, build_flow_overview
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import SflowInterface, Switch, User
+from app.flows.exporters import switches_by_agent
+from app.models import SflowInterface, User
 
 router = APIRouter(prefix="/api/flows", tags=["flows"])
 
@@ -63,12 +64,12 @@ def flows_overview(
 @router.get("/links")
 def links(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     """Interfaces that can be picked, links between equipment first."""
-    switches = {s.ip_address: s for s in db.query(Switch)}
+    switches = switches_by_agent(db)
     order = {"edge": 0, "internal": 1}
     rows = [
         {
             "id": i.id,
-            "name": i.name or f"ifIndex {i.if_index}",
+            "name": i.name or f"Interface {i.if_index}",
             "switch_id": getattr(switches.get(i.agent_ip), "id", None),
             "switch_name": getattr(switches.get(i.agent_ip), "name", i.agent_ip),
             "uplink": i.role in order,

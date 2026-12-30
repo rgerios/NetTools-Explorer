@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from app.capacity.days import get_settings, local_day
 from app.demo_data import is_demo_address
 from app.detection.baseline import get_settings as detection_settings
-from app.models import CapacitySettings, InterfaceDay, SflowInterface, Switch
+from app.flows.exporters import switches_by_agent
+from app.models import CapacitySettings, InterfaceDay, SflowInterface
 
 SIDES = ("in", "out")
 WEEK = 7
@@ -155,7 +156,7 @@ def links_usage(db: Session, days: int, now: Optional[datetime] = None, fine: Op
     size = 300 if (days <= FINE_DAYS if fine is None else fine) else 3600
     usage = {r[0]: r[1:] for r in db.execute(text(_USAGE), {"limit": s.limit_pct / 100, "size": size, "since": now - timedelta(days=days), "until": now})}
     daily = _daily(db, s, today)
-    switches = {sw.ip_address: sw for sw in db.query(Switch)}
+    switches = switches_by_agent(db)
     out = []
     for i in db.query(SflowInterface).order_by(SflowInterface.agent_ip, SflowInterface.if_index):
         if i.id not in usage or (i.agent_ip not in switches and is_demo_address(i.agent_ip)):
@@ -175,7 +176,7 @@ def links_usage(db: Session, days: int, now: Optional[datetime] = None, fine: Op
         out.append(
             {
                 "id": i.id,
-                "name": i.name or f"ifIndex {i.if_index}",
+                "name": i.name or f"Interface {i.if_index}",
                 "switch_name": sw.name if sw else i.agent_ip,
                 "site_name": sw.site.name if sw and sw.site else None,
                 "role": i.role,

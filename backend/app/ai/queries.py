@@ -16,6 +16,7 @@ from app.analytics.environment import build_environment_overview
 from app.analytics.flows import Scope, build_flow_overview
 from app.capacity.links import links_usage
 from app.detection.anomaly import alert_out
+from app.flows.exporters import switches_by_agent
 from app.models import Alert, InterfaceTraffic, MacEntry, SflowInterface, StpVlanInstance, Switch, SwitchConfigSnapshot, SwitchPort, SyslogMessage, Vlan, WifiAp, WifiClient, WifiController
 from app.wifi.health import get_settings as wifi_settings
 from app.wifi.health import is_fresh, problems
@@ -118,14 +119,14 @@ def _syslog(db: Session, p: _Syslog) -> dict:
 def _port_errors(db: Session, p: _HoursSwitch) -> dict:
     t, i, sw = InterfaceTraffic, SflowInterface, _find_switch(db, p.switch)
     now = datetime.utcnow()
-    names = dict(db.query(Switch.ip_address, Switch.name))
+    names = {ip: s.name for ip, s in switches_by_agent(db).items()}
     bad = func.sum(t.errors) + func.sum(t.discards)
     # Short periods come from the minutes; the hourly rows only have closed hours.
     q = db.query(i.agent_ip, i.name, i.if_index, func.sum(t.errors), func.sum(t.discards), func.sum(t.in_packets + t.out_packets)).join(i, i.id == t.interface_id)
     period = (t.resolution == (60 if p.horas <= 24 else 3600), t.bucket >= now - timedelta(hours=p.horas))
     q = q.filter(*period)
     if sw:
-        q = q.filter(i.agent_ip == sw.ip_address)
+        q = q.filter(i.agent_ip.in_([ip for ip, s in switches_by_agent(db).items() if s.id == sw.id]))
     rows = q.group_by(i.id).having(bad > 0).order_by(bad.desc()).limit(25).all()
     ports = db.query(Switch.name, SwitchPort.name, SwitchPort.speed, SwitchPort.duplex, SwitchPort.status).join(Switch, Switch.id == SwitchPort.switch_id)
     if sw:
@@ -135,7 +136,7 @@ def _port_errors(db: Session, p: _HoursSwitch) -> dict:
     measured = db.query(func.count(func.distinct(i.agent_ip))).join(t, t.interface_id == i.id).filter(*period).scalar()
     return {
         "contadores_de_erro": [
-            {"switch": names.get(ip, ip), "porta": name or f"ifIndex {index}", "erros": int(e or 0), "descartes": int(d or 0), "pacotes": int(n or 0)}
+            {"switch": names.get(ip, ip), "porta": name or f"Interface {index}", "erros": int(e or 0), "descartes": int(d or 0), "pacotes": int(n or 0)}
             for ip, name, index, e, d, n in rows
         ],
         "switches_com_contadores": measured,
@@ -184,7 +185,7 @@ def _alerts(db: Session, p: _Alerts) -> dict:
     q = db.query(Alert).filter(or_(Alert.ended_at.is_(None), Alert.started_at >= datetime.utcnow() - timedelta(days=p.dias)))
     if p.so_abertos:
         q = q.filter(Alert.ended_at.is_(None))
-    switches = {s.ip_address: s for s in db.query(Switch)}
+    switches = switches_by_agent(db)
     out = []
     for a in (alert_out(row, switches) for row in q.order_by(Alert.started_at.desc()).limit(30)):
         out.append({

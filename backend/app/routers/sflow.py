@@ -11,15 +11,18 @@ from app.analytics.environment import bucket_seconds_for
 from app.auth import get_current_user, require_admin
 from app.database import get_db
 from app.detection.baseline import get_settings, learned
+from app.flows.exporters import link
+from app.flows.inventory import name_interfaces
 from app.flows.monitoring import build_health, interface_series
 from app.flows.names import dns_settings
-from app.models import AppRule, HostName, KnownNetwork, SflowExporter, SflowInterface, Site, User
+from app.models import AppRule, HostName, KnownNetwork, SflowExporter, SflowInterface, Site, Switch, User
 
 router = APIRouter(prefix="/api/sflow", tags=["sflow"])
 
 
 class ExporterIn(BaseModel):
-    authorized: Optional[bool]
+    authorized: Optional[bool] = None
+    switch_id: Optional[int] = None  # NULL hands it back to nobody, without guessing again
 
 
 class InterfaceIn(BaseModel):
@@ -87,7 +90,19 @@ def health(hours: int = Query(1, ge=1, le=24), db: Session = Depends(get_db), _:
 
 @router.patch("/exporters/{exporter_id}", status_code=204)
 def update_exporter(exporter_id: int, payload: ExporterIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    _get(db, SflowExporter, exporter_id).authorized = payload.authorized
+    row = _get(db, SflowExporter, exporter_id)
+    changes = payload.model_dump(exclude_unset=True)
+    if "authorized" in changes:
+        row.authorized = payload.authorized
+    if "switch_id" in changes:
+        if payload.switch_id is not None:
+            _get(db, Switch, payload.switch_id)
+        if db.query(Switch.id).filter(Switch.ip_address == row.agent_ip).first():
+            raise HTTPException(status_code=400, detail="Esse endereço já é o de um switch cadastrado")
+        link(db, row, payload.switch_id)
+        row.switch_manual = True
+        db.flush()
+        name_interfaces(db)
     db.commit()
 
 

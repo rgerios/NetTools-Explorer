@@ -1473,7 +1473,7 @@ export default function App() {
 
         {tab === 'firewalls' && <FirewallsView authFetch={authFetch} isAdmin={isAdmin} />}
 
-        {tab === 'sflow' && <SflowView authFetch={authFetch} isAdmin={isAdmin} sites={sites} onUsage={showUsage} />}
+        {tab === 'sflow' && <SflowView authFetch={authFetch} isAdmin={isAdmin} sites={sites} switches={switches} onUsage={showUsage} />}
 
         {tab === 'automation' && <AutomationView authFetch={authFetch} isAdmin={isAdmin} />}
 

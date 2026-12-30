@@ -54,7 +54,7 @@ function CheckResult({ check }) {
   );
 }
 
-function Exporters({ rows, isAdmin, onAuthorize }) {
+function Exporters({ rows, isAdmin, switches, onAuthorize, onLink }) {
   return (
     <Panel title="Switches exportadores" hint="Perda e amostras das últimas 24 horas">
       <div className="overflow-x-auto">
@@ -74,7 +74,19 @@ function Exporters({ rows, isAdmin, onAuthorize }) {
             {rows.map((e) => (
               <tr key={e.id}>
                 <td className="py-2.5 pr-3">
-                  <span className="font-semibold">{e.switch_name || 'Não cadastrado'}</span>
+                  {isAdmin && !e.registered ? (
+                    <select
+                      value={e.switch_id || ''}
+                      onChange={(x) => onLink(e, x.target.value ? Number(x.target.value) : null)}
+                      aria-label={`Switch de ${e.agent_ip}`}
+                      className={`${INPUT} !py-1.5 max-w-[220px] font-semibold`}
+                    >
+                      <option value="">Qual é o switch?</option>
+                      {switches.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  ) : (
+                    <span className="font-semibold">{e.switch_name || 'Não identificado'}</span>
+                  )}
                   <span className="block font-mono text-slate-500 dark:text-slate-400">{e.agent_ip}</span>
                 </td>
                 <td className="py-2.5 pr-3">{EXPORTER_STATE[e.status]}</td>
@@ -109,6 +121,11 @@ function Exporters({ rows, isAdmin, onAuthorize }) {
           </tbody>
         </table>
       </div>
+      {rows.some((e) => !e.switch_id) && (
+        <p className="mt-4 text-xs text-amber-700 dark:text-amber-300">
+          Há sFlow de um endereço que não é o do cadastro de nenhum switch. {isAdmin ? 'Escolha' : 'Peça a um administrador para escolher'} o switch na coluna Exportador, para que as interfaces apareçam com o nome delas.
+        </p>
+      )}
     </Panel>
   );
 }
@@ -134,7 +151,7 @@ function InterfaceName({ item, isAdmin, selected, onSelect, onSave }) {
   return (
     <div className="flex items-center gap-1.5">
       <button onClick={onSelect} aria-pressed={selected} className={`font-semibold hover:underline ${selected ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
-        {item.name || `ifIndex ${item.if_index}`}
+        {item.name || `Interface ${item.if_index}`}
       </button>
       {isAdmin && (
         <button onClick={() => setDraft(item.name || '')} aria-label={`Renomear ${item.name || item.if_index}`} className="p-0.5 text-slate-400 hover:text-emerald-600">
@@ -145,7 +162,7 @@ function InterfaceName({ item, isAdmin, selected, onSelect, onSave }) {
   );
 }
 
-const NAME_SOURCE = { mac: 'nome achado pela tabela MAC', sflow: 'nome enviado pelo switch', manual: 'nome definido aqui' };
+const NAME_SOURCE = { snmp: 'nome lido por SNMP', order: 'nome deduzido pela sequência das portas', mac: 'nome achado pela tabela MAC', sflow: 'nome enviado pelo switch', manual: 'nome definido aqui' };
 
 function Interfaces({ rows, period, onPeriod, isAdmin, selected, onSelect, onSave }) {
   const [agent, setAgent] = useState('');
@@ -191,9 +208,10 @@ function Interfaces({ rows, period, onPeriod, isAdmin, selected, onSelect, onSav
                 <tr key={i.id}>
                   <td className="py-2.5 pr-3">
                     <InterfaceName item={i} isAdmin={isAdmin} selected={selected === i.id} onSelect={() => onSelect(i.id)} onSave={(body) => onSave(i, body)} />
-                    <span className="block text-[11px] text-slate-500 dark:text-slate-400" title={NAME_SOURCE[i.name_source]}>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400" title={NAME_SOURCE[i.name_source] || 'número interno do switch; o nome ainda não foi descoberto'}>
                       {i.switch_name || i.agent_ip}, {i.speed_bps ? rate(i.speed_bps).replace(',00', '').replace(',0', '') : 'velocidade desconhecida'}
                       {i.oper_up === false && ', desligada'}
+                      {i.name_source === 'order' && ', nome deduzido'}
                     </span>
                   </td>
                   <td className="py-2.5 pr-3">
@@ -312,7 +330,7 @@ function Networks({ request, isAdmin, sites }) {
   );
 }
 
-export default function SflowView({ authFetch, isAdmin, sites, onUsage }) {
+export default function SflowView({ authFetch, isAdmin, sites, switches, onUsage }) {
   const [hours, setHours] = useState(1);
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -367,14 +385,14 @@ export default function SflowView({ authFetch, isAdmin, sites, onUsage }) {
             <StatPill label="Fora da margem" value={compared.length ? `${off} de ${compared.length}` : '–'} glow="var(--viz-5)" note="Interfaces em que a estimativa não bate com o contador" />
           </div>
           {data.exporters.length > 0 ? (
-            <Exporters rows={data.exporters} isAdmin={isAdmin} onAuthorize={(e, authorized) => change(`/exporters/${e.id}`, { authorized })} />
+            <Exporters rows={data.exporters} isAdmin={isAdmin} switches={switches} onLink={(e, switch_id) => change(`/exporters/${e.id}`, { switch_id })} onAuthorize={(e, authorized) => change(`/exporters/${e.id}`, { authorized })} />
           ) : (
             <Panel title="Switches exportadores">
               <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum sFlow recebido ainda. Os comandos para cada switch estão na tela Tráfego.</p>
             </Panel>
           )}
           <Interfaces rows={data.interfaces} period={hours} onPeriod={setHours} isAdmin={isAdmin} selected={current?.id} onSelect={setSelected} onSave={(i, body) => change(`/interfaces/${i.id}`, body)} />
-          {current && <LinkChart interfaceId={current.id} name={current.name || `ifIndex ${current.if_index}`} place={current.switch_name || current.agent_ip} authFetch={authFetch} onUsage={onUsage} />}
+          {current && <LinkChart interfaceId={current.id} name={current.name || `Interface ${current.if_index}`} place={current.switch_name || current.agent_ip} authFetch={authFetch} onUsage={onUsage} />}
           <Networks request={request} isAdmin={isAdmin} sites={sites} />
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
             <AppRules request={request} isAdmin={isAdmin} />

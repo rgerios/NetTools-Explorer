@@ -36,6 +36,8 @@ _COLUMNS = (
     ("alerts", "judged_by VARCHAR(64)"),
     ("sflow_interfaces", "capacity_bps BIGINT"),
     ("sflow_interfaces", "data_since TIMESTAMP"),
+    ("sflow_exporters", "switch_id INTEGER REFERENCES switches(id) ON DELETE SET NULL"),
+    ("sflow_exporters", "switch_manual BOOLEAN NOT NULL DEFAULT FALSE"),
     ("alerts", "kind VARCHAR(24) NOT NULL DEFAULT 'traffic'"),
     ("alerts", "subject VARCHAR(45)"),
     ("alerts", "last_seen_at TIMESTAMP"),

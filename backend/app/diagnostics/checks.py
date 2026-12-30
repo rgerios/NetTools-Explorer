@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.collectors.parsers import normalize_port_name
 from app.diagnostics import config_audit
 from app.diagnostics.ping import ping_findings
+from app.flows.exporters import switches_by_agent
 from app.models import (DiagnosticSettings, InterfaceTraffic, PingTarget, SflowInterface, StpRootChange, StpVlanInstance, Switch, SwitchConfigSnapshot, SwitchHardware, SwitchMetric,
                         SwitchPort, SyslogMessage, Vlan)
 
@@ -324,7 +325,7 @@ def run_checks(db: Session, now: datetime, since: datetime, limits: DiagnosticSe
 
     # --- counters of the ports, last 24 hours at most ---
     t, i = InterfaceTraffic, SflowInterface
-    by_ip = {s.ip_address: s.id for s in switches}
+    by_ip = {ip: s.id for ip, s in switches_by_agent(db).items()}
     counters = (
         db.query(i.agent_ip, i.name, i.if_index, func.sum(t.in_packets + t.out_packets), func.sum(t.errors), func.sum(t.discards))
         .join(i, i.id == t.interface_id)

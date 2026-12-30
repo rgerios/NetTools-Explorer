@@ -315,6 +315,10 @@ O volume medido pelos contadores é comparado com o estimado pelas amostras.
 
 ![Contador e estimativa](images/sflow-contador.webp)
 
+**Nome das interfaces:** o sFlow só manda um número interno. A aplicação descobre o nome, nesta ordem: o que você escrever aqui, o que o switch enviar, o **SNMP** do switch (o mais completo), a tabela MAC e, por último, a sequência das portas (aparece como "nome deduzido"). O que não for descoberto fica como "Interface 12".
+
+Para isso ela precisa saber de qual switch veio o sFlow. Se o endereço não for o do cadastro, é procurado nas configurações salvas; se não for achado, escolha o switch na coluna **Exportador**.
+
 Aqui também se cadastram redes conhecidas, nomes de aplicações por porta e servidores DNS.
 
 ## Firewalls

@@ -12,6 +12,7 @@ from app.applog import log_event
 from app.database import SessionLocal
 from app.detection.anomaly import alert_out
 from app.detection.baseline import get_settings as detection_settings
+from app.flows.exporters import switches_by_agent
 from app.models import Alert, NotificationChannel, NotificationEvent, NotificationSettings, NotificationSilence, Switch
 from app.notify.channels import Message, SendError, send
 from app.reports.pdf import month_pdf
@@ -70,7 +71,7 @@ def _wants(channel: NotificationChannel, alert: Alert) -> bool:
 def collect(db: Session, now: datetime) -> None:
     """Record what each channel has to tell."""
     silences = db.query(NotificationSilence).filter(NotificationSilence.until > now).all()
-    switches = {s.ip_address: s for s in db.query(Switch)}
+    switches = switches_by_agent(db)
     alerts = db.query(Alert).filter(or_(Alert.links.any(), Alert.kind != "traffic"), or_(Alert.ended_at.is_(None), Alert.ended_at > now - RECENT)).order_by(Alert.id).all()
     ids = [a.id for a in alerts]
     for channel in db.query(NotificationChannel).filter(NotificationChannel.enabled.is_(True)):
@@ -120,7 +121,7 @@ def _title(alert: dict, details: bool) -> str:
 
 
 def compose(db: Session, channel: NotificationChannel, events: list[NotificationEvent], s: NotificationSettings, zone: ZoneInfo) -> Message:
-    switches = {sw.ip_address: sw for sw in db.query(Switch)}
+    switches = switches_by_agent(db)
     latest = {e.alert_id: e.event for e in events}  # in order, so the last one wins
     alerts = {a.id: a for a in db.query(Alert).filter(Alert.id.in_(latest))}
 
