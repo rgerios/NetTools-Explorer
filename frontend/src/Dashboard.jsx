@@ -19,6 +19,7 @@ import { BTN, CARD, PageHeader, Panel, Segmented, severityClass } from './ui';
 
 const PERIODS = [
   { value: 6, label: '6h' },
+  { value: 12, label: '12h' },
   { value: 24, label: '24h' },
   { value: 168, label: '7 dias' },
   { value: 720, label: '30 dias' },

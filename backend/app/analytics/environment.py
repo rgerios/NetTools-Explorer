@@ -24,7 +24,7 @@ from app.models import (
     WifiAp,
 )
 
-_BUCKETS = [(6, 600), (24, 1800), (72, 7200), (168, 14400), (720, 43200)]
+_BUCKETS = [(6, 600), (12, 900), (24, 1800), (72, 7200), (168, 14400), (720, 43200)]
 _SWITCH_PENALTY = {"critical": 35, "warning": 12, "info": 3}
 _GLOBAL_PENALTY = {"critical": 10, "warning": 4, "info": 1}
 _SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}

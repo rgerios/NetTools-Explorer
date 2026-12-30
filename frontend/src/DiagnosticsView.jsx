@@ -7,6 +7,7 @@ import { BTN, CARD, PageHeader, Panel, Segmented, StatPill } from './ui';
 const MUTED = 'text-slate-500 dark:text-slate-400';
 const INPUT = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs disabled:opacity-60';
 const PERIODS = [{ value: 24, label: '24h' }, { value: 168, label: '7 dias' }, { value: 720, label: '30 dias' }];
+const PING_PERIODS = [{ value: 6, label: '6h' }, { value: 12, label: '12h' }, ...PERIODS];
 const TABS = [{ value: 'checks', label: 'Riscos' }, { value: 'stp', label: 'Spanning-tree' }, { value: 'ping', label: 'Ping' }, { value: 'limits', label: 'Limites' }];
 const STATUS = {
   critical: [AlertOctagon, 'var(--viz-critical)', 'Crítico'],
@@ -214,7 +215,9 @@ function Limits({ request, isAdmin }) {
 }
 
 export default function DiagnosticsView({ authFetch, isAdmin, tab, onTab, onOpenFinding }) {
-  const [hours, setHours] = useState(24);
+  const [period, setHours] = useState(24);
+  // The other tabs start at one day.
+  const hours = tab === 'ping' ? period : Math.max(24, period);
   const [data, setData] = useState({});
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -244,7 +247,7 @@ export default function DiagnosticsView({ authFetch, isAdmin, tab, onTab, onOpen
   return (
     <div className="space-y-5 animate-view">
       <PageHeader icon={Stethoscope} title="Diagnóstico" subtitle="O que pode derrubar ou degradar a rede. Só leitura: nada é alterado nos equipamentos">
-        {tab !== 'limits' && <Segmented options={PERIODS} value={hours} onChange={setHours} />}
+        {tab !== 'limits' && <Segmented options={tab === 'ping' ? PING_PERIODS : PERIODS} value={hours} onChange={setHours} />}
         <Segmented options={TABS} value={tab} onChange={onTab} />
       </PageHeader>
       {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}

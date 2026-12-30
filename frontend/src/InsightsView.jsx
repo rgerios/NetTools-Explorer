@@ -4,9 +4,11 @@ import { ChartHint, KpiCard, Legend, TimeSeries, formatNumber } from './charts';
 import { BTN, CARD, PageHeader, Panel, Segmented } from './ui';
 
 const PERIODS = [
-  { value: 1, label: '24h' },
-  { value: 7, label: '7 dias' },
-  { value: 30, label: '30 dias' },
+  { value: 6, label: '6h' },
+  { value: 12, label: '12h' },
+  { value: 24, label: '24h' },
+  { value: 168, label: '7 dias' },
+  { value: 720, label: '30 dias' },
 ];
 
 const LATENCY = [
@@ -42,7 +44,7 @@ function exportCsv(series, name) {
 }
 
 export default function InsightsView({ authFetch, switches, switchId, onSwitchId }) {
-  const [days, setDays] = useState(7);
+  const [hours, setHours] = useState(168);
   const [data, setData] = useState(null);
   const [overview, setOverview] = useState(null);
   const [sort, setSort] = useState({ key: 'latency_ms', desc: true });
@@ -51,8 +53,8 @@ export default function InsightsView({ authFetch, switches, switchId, onSwitchId
     let active = true;
     const load = async () => {
       const [metrics, env] = await Promise.all([
-        authFetch(`/api/switches/insights?days=${days}${switchId ? `&switch_id=${switchId}` : ''}`),
-        authFetch(`/api/insights/overview?hours=${days * 24}`),
+        authFetch(`/api/switches/insights?hours=${hours}${switchId ? `&switch_id=${switchId}` : ''}`),
+        authFetch(`/api/insights/overview?hours=${hours}`),
       ]);
       if (!active) return;
       if (metrics.ok) setData(await metrics.json());
@@ -65,7 +67,7 @@ export default function InsightsView({ authFetch, switches, switchId, onSwitchId
       clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days, switchId]);
+  }, [hours, switchId]);
 
   const selected = overview?.switches.find((s) => String(s.id) === String(switchId));
   const summary = selected || overview?.current;
@@ -91,7 +93,7 @@ export default function InsightsView({ authFetch, switches, switchId, onSwitchId
             </option>
           ))}
         </select>
-        <Segmented options={PERIODS} value={days} onChange={setDays} />
+        <Segmented options={PERIODS} value={hours} onChange={setHours} />
         <button onClick={() => exportCsv(data.series, selected?.name || 'todos')} disabled={!data} className={BTN.ghost}>
           <Download className="w-3.5 h-3.5" /> CSV
         </button>

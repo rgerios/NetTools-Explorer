@@ -76,7 +76,7 @@ O relatório mensal em PDF pode sair com ou sem IPs e nomes.
 ![Primeira página do relatório mensal](images/relatorio-pdf.webp)
 
 ## Desempenho
-Latência, CPU, disponibilidade e perda ao longo do tempo, para toda a rede ou um switch, com exportação em CSV.
+Latência, CPU, disponibilidade e perda ao longo do tempo, para toda a rede ou um switch, com exportação em CSV. Períodos de 6h, 12h, 24h, 7 e 30 dias.
 
 ![Desempenho](images/desempenho.webp)
 ![Comparativo entre switches](images/desempenho-comparativo.webp)
@@ -105,7 +105,7 @@ A proteção contra loops vem da última configuração salva de cada switch.
 ![Proteção contra loops](images/stp-protecao.webp)
 
 ### Ping
-Cinco pacotes por minuto para cada switch e destino cadastrado: gateway, internet, servidores e filiais. Clique em um destino para ver o histórico.
+Cinco pacotes por minuto para cada switch e destino cadastrado: gateway, internet, servidores e filiais. Clique em um destino para ver o histórico, de 6 horas a 30 dias.
 
 ![Ping](images/diagnostico-ping.webp)
 

@@ -264,7 +264,7 @@ def switches_topology(
 
 @router.get("/insights")
 def network_insights(
-    days: int = Query(7, ge=1, le=30),
+    hours: int = Query(168, ge=1, le=720),
     switch_id: Optional[int] = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
@@ -276,7 +276,7 @@ def network_insights(
         has_cpu_support = bool(sw.snmp_version or get_vendor_profile(sw.vendor).parse_resource_usage)
     else:
         has_cpu_support = True
-    return {"days": days, "has_cpu_support": has_cpu_support, **metric_series(db, days * 24, switch_id)}
+    return {"hours": hours, "has_cpu_support": has_cpu_support, **metric_series(db, hours, switch_id)}
 
 
 @router.get("/config-changes/recent", response_model=list[ConfigChangeFeedItemOut])
