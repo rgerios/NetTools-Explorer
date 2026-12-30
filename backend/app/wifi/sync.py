@@ -58,8 +58,8 @@ def locate(db: Session, aps: list[WifiAp]) -> dict[int, tuple[int, str]]:
     # An access point that announces itself as a bridge is taken for a switch.
     by_name: dict[str, list[SwitchPort]] = defaultdict(list)
     for p in ports.values():
-        if p.uplink_remote_device:
-            by_name[p.uplink_remote_device.strip().lower()].append(p)
+        if name := p.uplink_remote_device or (p.connected_device_name if p.connected_device_type == "ap" else None):
+            by_name[name.strip().lower()].append(p)
     seen: dict[str, list[tuple[int, str]]] = defaultdict(list)
     crowd: Counter = Counter()
     for switch_id, mac, port in db.query(MacEntry.switch_id, MacEntry.mac_address, MacEntry.port_name):

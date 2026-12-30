@@ -137,6 +137,24 @@ def parse_cdp_neighbors_detail(output: str) -> list[dict[str, Any]]:
     return neighbors
 
 
+# LLDP letters differ from the CDP ones: there S is a switch, here a station.
+def lldp_kind(capabilities: str) -> list[str]:
+    text = capabilities.lower()
+    codes = set(re.split(r"[\s,]+", text))
+    if "t" in codes or "phone" in text:
+        return ["Phone"]
+    if "w" in codes or "wlan" in text or "access point" in text or "access-point" in text:
+        return ["AP"]
+    if codes & {"b", "r"} or "bridge" in text or "router" in text or "switch" in text:
+        return ["Switch"]
+    return ["Host"] if codes & {"s", "h"} or "station" in text else []
+
+
+def _told(value: Optional[str]) -> Optional[str]:
+    value = (value or "").strip()
+    return None if not value or re.fullmatch(r"-+|n/?a|none|not[ -]advertised", value, re.IGNORECASE) else value
+
+
 def parse_lldp_neighbors_detail(output: str) -> list[dict[str, Any]]:
     """Parse `show lldp neighbors detail` output into the same neighbor record shape
     as parse_cdp_neighbors_detail."""
@@ -145,26 +163,35 @@ def parse_lldp_neighbors_detail(output: str) -> list[dict[str, Any]]:
         local_match = re.search(r"Local Intf:\s*(\S+)", block)
         if not local_match:
             continue
-        port_match = re.search(r"Port id:\s*(\S+)", block)
-        sysname_match = re.search(r"System Name:\s*(\S+)", block)
+        def line(title: str) -> Optional[str]:
+            m = re.search(rf"^[ \t]*{title}:[ \t]*(.*)$", block, re.IGNORECASE | re.MULTILINE)
+            return _told(m[1]) if m else None
+
+        chassis = line("Chassis id")
+        about = re.search(r"System Description:[ \t]*\n?[ \t]*(\S.*)", block)
         ip_match = re.search(r"Management Address(?:es)?:?\s*\n?\s*(?:IP:\s*)?([\d.]+)", block)
         caps_match = re.search(r"System Capabilities Enabled:\s*(.+)", block)
         neighbors.append({
             "local_port": local_match.group(1),
-            "remote_device": sysname_match.group(1) if sysname_match else "Desconhecido",
-            "remote_port": port_match.group(1) if port_match else "-",
+            "remote_device": line("System Name") or chassis or "Desconhecido",
+            "remote_port": line("Port id") or "-",
+            "remote_port_description": line("Port Description"),
+            "chassis_id": chassis,
+            "description": _told(about[1]) if about else None,
             "remote_ip": ip_match.group(1) if ip_match else None,
             "platform": None,
-            "capabilities": [c.strip() for c in caps_match.group(1).split(",")] if caps_match else [],
+            "capabilities": lldp_kind(caps_match.group(1)) if caps_match else [],
         })
     return neighbors
 
 
 def classify_neighbor_capabilities(capabilities: list[str]) -> str:
-    """Classify a CDP/LLDP neighbor as 'switch', 'phone', 'host' or 'other' from
+    """Classify a CDP/LLDP neighbor as 'switch', 'phone', 'ap', 'host' or 'other' from
     its capability codes (e.g. 'S', 'Switch') or words (e.g. 'Phone')."""
     caps_text = " ".join(capabilities).strip().lower()
     tokens = caps_text.replace(",", " ").split()
+    if tokens == ["ap"]:
+        return "ap"
     if "switch" in caps_text or "router" in caps_text or "bridge" in caps_text or "s" in tokens or "r" in tokens:
         return "switch"
     if "phone" in caps_text or "telephone" in caps_text or "p" in tokens:
@@ -320,6 +347,7 @@ def parse_dell_lldp_remote_device_summary(output: str) -> list[dict[str, Any]]:
             "local_port": local_port,
             "remote_device": remote_device,
             "remote_port": port_id or "-",
+            "chassis_id": chassis_id or None,
             "remote_ip": None,
             "platform": None,
             "capabilities": ["H"] if is_host else ["S"],
@@ -622,7 +650,7 @@ def parse_dell_os10_lldp(output: str) -> list[dict[str, Any]]:
     No capability is shown, so a port that is a MAC address is a device."""
     neighbors: list[dict[str, Any]] = []
     for line in output.splitlines():
-        m = re.match(r"^\s*(ethernet\S+)\s+(\S.*?)\s+((?:[A-Za-z][A-Za-z\-]*\s)?\S+)\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s*$", line, re.IGNORECASE)
+        m = re.match(r"^\s*((?:ethernet|mgmt)\S+)\s+(\S.*?)\s+((?:[A-Za-z][A-Za-z\-]*\s)?\S+)\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s*$", line, re.IGNORECASE)
         if not m:
             continue
         local, name, remote, chassis = m.groups()
@@ -630,8 +658,35 @@ def parse_dell_os10_lldp(output: str) -> list[dict[str, Any]]:
         if len(columns) == 4:
             _, name, remote, _ = columns
         neighbors.append({
-            "local_port": local, "remote_device": chassis if name.lower() == "not advertised" else name, "remote_port": remote,
+            "local_port": local, "chassis_id": chassis, "remote_device": chassis if name.lower() == "not advertised" else name, "remote_port": remote,
             "remote_ip": None, "platform": None, "capabilities": ["H"] if _MAC_COLON_RE.match(remote) else ["S"],
+        })
+    return neighbors
+
+
+def parse_dell_os10_lldp_detail(output: str) -> list[dict[str, Any]]:
+    """`show lldp neighbors detail` of OS10, one "Title: value" per line."""
+    records: list[dict[str, str]] = []
+    for line in output.splitlines():
+        title, colon, value = line.partition(":")
+        title = title.strip().lower()
+        if not colon:
+            continue
+        if title == "remote chassis id subtype" or not records or (title == "remote chassis id" and title in records[-1]):
+            records.append({})
+        records[-1].setdefault(title, value.strip())
+    neighbors: list[dict[str, Any]] = []
+    for r in records:
+        local, chassis = r.get("local port id"), _told(r.get("remote chassis id"))
+        if not local:
+            continue
+        address = next((m[0] for t, v in r.items() if t.startswith("remote management address") and (m := re.search(r"\d+(?:\.\d+){3}", v))), None)
+        capabilities = _told(r.get("enabled system capabilities")) or _told(r.get("existing system capabilities")) or ""
+        name = _told(r.get("remote system name"))
+        neighbors.append({
+            "local_port": local.replace(" ", ""), "remote_device": name or chassis or "Desconhecido", "remote_port": _told(r.get("remote port id")) or "-",
+            "remote_port_description": _told(r.get("remote port description")), "chassis_id": chassis, "remote_ip": address, "platform": None,
+            "description": _told(r.get("remote system desc")) or _told(r.get("remote system description")), "capabilities": lldp_kind(capabilities), "detailed": True,
         })
     return neighbors
 
@@ -811,9 +866,9 @@ def parse_powerconnect_lldp(output: str) -> list[dict[str, Any]]:
             continue
         device, remote = row.get("device id", ""), row.get("port id", "")
         codes = {x.strip().upper() for x in row.get("capabilities", "").split(",")}
-        kind = "Phone" if "T" in codes else "Switch" if codes & {"B", "R"} and "W" not in codes else "Host"
+        kind = "Phone" if "T" in codes else "AP" if "W" in codes else "Switch" if codes & {"B", "R"} else "Host"
         neighbors.append({
-            "local_port": local, "remote_device": row.get("system name") or device or "Desconhecido", "remote_port": remote or "-",
+            "local_port": local, "remote_device": row.get("system name") or device or "Desconhecido", "remote_port": remote or "-", "chassis_id": device or None,
             "remote_ip": None, "platform": None, "capabilities": [kind],
         })
     return neighbors

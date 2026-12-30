@@ -59,6 +59,7 @@ class Switch(Base):
     serial_number: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="unknown")  # online | offline | unknown
     last_collected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    neighbors_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # last LLDP/CDP reading
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     # passive_deletes: PostgreSQL removes the history; loading it here first
@@ -132,11 +133,30 @@ class SwitchPort(Base):
     uplink_remote_device: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     uplink_remote_port: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
-    connected_device_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)  # phone | host
+    connected_device_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)  # phone | host | ap
     connected_device_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     connected_device_ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
     switch: Mapped["Switch"] = relationship(back_populates="ports")
+
+
+class SwitchNeighbor(Base):
+    """What a device plugged into a port tells of itself by LLDP or CDP.
+    A port may have more than one."""
+
+    __tablename__ = "switch_neighbors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    local_port: Mapped[str] = mapped_column(String(64))
+    protocol: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(16))  # switch | phone | ap | host | other
+    remote_device: Mapped[str] = mapped_column(String(160))
+    remote_port: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    remote_port_description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    remote_ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    chassis_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class Vlan(Base):

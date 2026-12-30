@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 from app.applog import log_event
 from app.auth import get_current_user, require_admin
 from app.analytics.environment import metric_series, short_name, switch_ids_by_name
-from app.collectors import hardware
+from app.collectors import hardware, neighbors
 from app.collectors.config_collector import capture_switch_config
 from app.collectors.config_secrets import hide_secrets
-from app.collectors.switch_collector import collect_switch_data, fetch_port_detail
+from app.collectors.switch_collector import collect_switch_data, fetch_port_detail, refresh_neighbors
 from app.collectors.parsers import normalize_port_name
 from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import encrypt_secret
@@ -509,6 +509,30 @@ def trigger_collect(
         return collect_switch_data(sw, db)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+def _switch(db: Session, switch_id: int) -> Switch:
+    sw = db.get(Switch, switch_id)
+    if sw is None:
+        raise HTTPException(status_code=404, detail="Switch não encontrado")
+    return sw
+
+
+@router.get("/{switch_id}/neighbors")
+def switch_neighbors(switch_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return neighbors.shown(db, _switch(db, switch_id))
+
+
+@router.post("/{switch_id}/neighbors/refresh")
+def ask_neighbors(switch_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    sw = _switch(db, switch_id)
+    try:
+        refresh_neighbors(sw, db)
+    except Exception as exc:
+        db.rollback()
+        log_event(level="error", source="collector", switch_id=sw.id, message=f"Falha ao buscar vizinhos de {sw.name} ({sw.ip_address}): {exc}")
+        raise HTTPException(status_code=502, detail=f"Não foi possível buscar os vizinhos: {(str(exc).strip() or type(exc).__name__).splitlines()[0]} Veja o detalhe em Logs da aplicação.")
+    return neighbors.shown(db, sw)
 
 
 @router.get("/{switch_id}/ports/{port_id}/live-detail")

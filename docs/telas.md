@@ -231,6 +231,11 @@ O painel frontal mostra portas conectadas em verde, uplinks em ciano e desconect
 
 ![Portas de um switch](images/switch-detalhe.webp)
 
+### Vizinhos
+Quem está plugado em cada porta, pelo que o próprio equipamento anuncia por LLDP ou CDP: nome, tipo, porta da outra ponta, IP e MAC. Clique em um switch cadastrado para ir até ele. **Buscar agora** (administrador) pergunta ao switch na hora; a coleta também atualiza a lista.
+
+Nas portas em que ninguém se anuncia, aparecem os equipamentos da tabela MAC. O que cada modelo informa varia: no Dell OS6 e no PowerConnect o IP do vizinho não vem.
+
 ### Hardware, PoE e LACP
 Aparecem nos switches com [SNMP](equipamentos.md#snmp). Os avisos são do próprio switch; quando ele não informa um limite, a tela diz que não há avaliação. Problemas entram no Painel e no Diagnóstico.
 

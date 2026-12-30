@@ -38,6 +38,7 @@ from app.models import (
     SwitchConfigSnapshot,
     SwitchHardware,
     SwitchMetric,
+    SwitchNeighbor,
     SwitchPort,
     SyslogMessage,
     Vlan,
@@ -308,6 +309,26 @@ def _add_links(db: Session, by_name: dict[str, Switch]) -> None:
                               native_vlan=1 if name == "SW-HOSP-ACC-02" else 99, is_uplink=True, uplink_remote_device=name, uplink_remote_port="Gi1/0/24"))
 
 
+_ABOUT = {"switch": None, "phone": "Cisco IP Phone 8841", "host": "Windows 11 Pro"}
+
+
+def _add_neighbors(db: Session, now: datetime) -> None:
+    """The same devices of the ports, as LLDP tells them. One PC in three does not announce itself."""
+    db.flush()
+    switches = {s.name: s for s in db.query(Switch) if is_demo_address(s.ip_address)}
+    for sw in switches.values():
+        sw.neighbors_at = now - timedelta(hours=2)
+        for p in db.query(SwitchPort).filter(SwitchPort.switch_id == sw.id):
+            peer, kind = switches.get(p.uplink_remote_device), "switch" if p.uplink_remote_device else p.connected_device_type
+            if kind is None or kind == "host" and p.id % 3 == 0:
+                continue
+            db.add(SwitchNeighbor(
+                switch_id=sw.id, local_port=p.name, protocol="LLDP", kind=kind, remote_device=p.uplink_remote_device or p.connected_device_name,
+                remote_port=p.uplink_remote_port or ("Port 1" if kind == "phone" else "eth0"), remote_ip=peer.ip_address if peer else p.connected_device_ip,
+                chassis_id=f"02:00:00:00:{p.id // 256 % 256:02x}:{p.id % 256:02x}", description=peer.model if peer else _ABOUT[kind],
+            ))
+
+
 # name, last octet, latency, jitter, chance of losing one packet, limit in ms
 _DESTINATIONS = [("Internet (operadora)", 201, 14, 1.5, 0.01, None), ("Filial Norte (VPN)", 202, 42, 6, 0.35, 80), ("Servidor do ERP", 203, 1.2, 0.2, 0.0, 20)]
 
@@ -557,6 +578,7 @@ def seed_demo(db: Session) -> None:
             _add_stp(db, sw, by_name["SW-HOSP-CORE-01"], now)
 
     _add_links(db, by_name)
+    _add_neighbors(db, now)
     _add_destinations(db, rng, now)
     core, dist = by_name["SW-HOSP-CORE-01"], by_name["SW-HOSP-DIST-01"]
     db.add(StpRootChange(switch_id=dist.id, vlan_id=10, old_root=f"0011.aaaa.{dist.id:04d}", new_root=f"0011.aaaa.{core.id:04d}", seen_at=now - timedelta(hours=10.4)))

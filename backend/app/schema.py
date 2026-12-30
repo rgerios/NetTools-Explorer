@@ -12,6 +12,7 @@ from app import models  # noqa: F401  (registers the tables)
 _COLUMNS = (
     ("switch_metrics", "reachable BOOLEAN"),
     ("switches", "snmp_version VARCHAR(4)"),
+    ("switches", "neighbors_at TIMESTAMP"),
     ("switches", "snmp_port INTEGER"),
     ("switches", "snmp_community TEXT"),
     ("switches", "snmp_username VARCHAR(64)"),

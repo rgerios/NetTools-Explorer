@@ -10,6 +10,9 @@ function memberOf(name) {
 
 const isChannel = (name) => /^(po|ch|port-channel)\s*\d/i.test(name);
 
+/** Who announced itself on the port. */
+const neighborOf = (p) => (p.uplink_remote_device ? `${p.uplink_remote_device} (${p.uplink_remote_port})` : p.connected_device_name);
+
 /** As switches abbreviate, so that the name fits. */
 const shortName = (name) =>
   name
@@ -91,7 +94,7 @@ export default function SwitchPortsTab({ sw, onOpenPort }) {
               type="button"
               key={p.id}
               onClick={() => onOpenPort(p)}
-              title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.poe?.watts ? ` | PoE ${p.poe.watts}W` : ''}${p.is_uplink ? ' | UPLINK' : ''}`}
+              title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.poe?.watts ? ` | PoE ${p.poe.watts}W` : ''}${p.is_uplink ? ' | UPLINK' : ''}${neighborOf(p) ? ` | ${neighborOf(p)}` : ''}`}
               className={`h-8 rounded-md border flex flex-col items-center justify-center text-[10px] font-mono transition transform hover:scale-105 cursor-pointer ${
                 p.status === 'err-disabled'
                   ? 'bg-rose-500/35 border-rose-400 text-rose-100'
@@ -167,10 +170,10 @@ export default function SwitchPortsTab({ sw, onOpenPort }) {
                   {p.is_uplink ? (
                     <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full font-medium">
                       <Wifi className="w-3 h-3" />
-                      {p.uplink_remote_device ? `${p.uplink_remote_device} (${p.uplink_remote_port})` : 'Uplink'}
+                      {neighborOf(p) || 'Uplink'}
                     </span>
                   ) : (
-                    '-'
+                    neighborOf(p) || '-'
                   )}
                 </td>
               </tr>

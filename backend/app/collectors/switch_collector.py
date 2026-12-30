@@ -8,15 +8,10 @@ from netmiko.ssh_dispatcher import CLASS_MAPPER
 from sqlalchemy.orm import Session
 
 from app.applog import log_event
-from app.collectors import hardware, legacy_ssh  # noqa: F401  (legacy_ssh registers the PowerConnect driver)
+from app.collectors import hardware, legacy_ssh, neighbors  # noqa: F401  (legacy_ssh registers the PowerConnect driver)
 from app.collectors.parsers import (
     classify_neighbor_capabilities,
     normalize_port_name,
-    parse_cdp_neighbors_detail,
-    parse_dell_lldp_remote_device_summary,
-    parse_dell_os10_lldp,
-    parse_lldp_neighbors_detail,
-    parse_powerconnect_lldp,
     parse_stp_changes,
 )
 from app.collectors.vendor_profiles import get_vendor_profile
@@ -73,6 +68,18 @@ def fetch_port_detail(switch: Switch, port_name: str) -> str:
         if switch.enable_secret:
             conn.enable()
         return "\n\n".join(conn.send_command(line) for line in command.splitlines())
+
+
+def refresh_neighbors(switch: Switch, db: Session) -> None:
+    """Asks the switch now, without waiting for the next collection."""
+    profile = get_vendor_profile(switch.vendor)
+    with _exclusive(switch):
+        with ConnectHandler(**_build_conn_params(switch, timeout=20)) as conn:
+            if switch.enable_secret:
+                conn.enable()
+            found = neighbors.read(conn, profile, switch)
+        neighbors.store(db, switch, found, fit)
+        db.commit()
 
 
 def fetch_resource_usage(switch: Switch) -> Optional[dict[str, Any]]:
@@ -166,19 +173,7 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
                 except Exception as exc:
                     log_event(level="warning", source="collector", switch_id=switch.id, message=f"Falha em '{command}' de {switch.name}: {exc}")
 
-            neighbors_raw: list[dict[str, Any]] = []
-            if profile.neighbors_kind == "cdp_lldp":
-                cdp_out = conn.send_command("show cdp neighbors detail")
-                lldp_out = conn.send_command("show lldp neighbors detail")
-                neighbors_raw = parse_cdp_neighbors_detail(cdp_out) + parse_lldp_neighbors_detail(lldp_out)
-            elif profile.neighbors_kind == "lldp_summary":
-                lldp_out = conn.send_command("show lldp remote-device all")
-                neighbors_raw = parse_dell_lldp_remote_device_summary(lldp_out)
-            elif profile.neighbors_kind == "os10":
-                neighbors_raw = parse_dell_os10_lldp(conn.send_command("show lldp neighbors"))
-            elif profile.neighbors_kind == "powerconnect":
-                neighbors_raw = parse_dell_lldp_remote_device_summary(conn.send_command("show lldp remote-device all"))
-                neighbors_raw = neighbors_raw or parse_powerconnect_lldp(conn.send_command("show lldp neighbors"))
+            neighbors_raw = neighbors.read(conn, profile, switch)
 
             stp_data: list[dict[str, Any]] = []
             if profile.stp_cmd and profile.parse_stp:
@@ -218,7 +213,12 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
         if not ports_data and db.query(SwitchPort.id).filter(SwitchPort.switch_id == switch.id).first():
             raise RuntimeError("nenhuma porta reconhecida na resposta; os dados anteriores foram mantidos")
         vlans_data = profile.parse_vlans(vlan_out)
-        neighbors_by_port = {normalize_port_name(n["local_port"]): n for n in neighbors_raw}
+        neighbors_by_port: dict[str, dict[str, Any]] = {}
+        for n in neighbors_raw:
+            # With a phone and the computer behind it, or a hub, the switch counts most.
+            key = normalize_port_name(n["local_port"])
+            if key not in neighbors_by_port or classify_neighbor_capabilities(n.get("capabilities", [])) == "switch":
+                neighbors_by_port[key] = n
 
         for p in ports_data:
             neighbor = neighbors_by_port.get(normalize_port_name(p["name"]))
@@ -229,7 +229,7 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
                 p["is_uplink"] = True
                 p["uplink_remote_device"] = neighbor["remote_device"]
                 p["uplink_remote_port"] = neighbor["remote_port"]
-            elif kind in ("phone", "host"):
+            elif kind in ("phone", "host", "ap"):
                 p["connected_device_type"] = kind
                 p["connected_device_name"] = neighbor.get("platform") or neighbor["remote_device"]
                 p["connected_device_ip"] = neighbor.get("remote_ip")
@@ -241,6 +241,7 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
         compare_stp(db, switch.id, stp_data, datetime.utcnow())
         db.query(StpVlanInstance).filter(StpVlanInstance.switch_id == switch.id).delete()
 
+        neighbors.store(db, switch, neighbors_raw, fit)
         for p in ports_data:
             db.add(SwitchPort(switch_id=switch.id, **fit(SwitchPort, p)))
         for v in vlans_data:
@@ -262,6 +263,7 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
             "ports_collected": len(ports_data),
             "vlans_collected": len(vlans_data),
             "macs_collected": len(macs_data),
+            "neighbors_collected": len(neighbors_raw),
             "stp_instances_collected": len(stp_data),
         }
     except Exception as exc:

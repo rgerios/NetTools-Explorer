@@ -11,6 +11,7 @@ import {
   Crown,
   Stethoscope,
   Wrench,
+  Cable,
   GitBranch,
   History,
   KeyRound,
@@ -63,6 +64,7 @@ import NotificationsView from './NotificationsView';
 import FirewallsView from './FirewallsView';
 import SflowView from './SflowView';
 import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
+import SwitchNeighborsTab from './SwitchNeighborsTab';
 import SwitchPortsTab from './SwitchPortsTab';
 import AppLogsView from './AppLogsView';
 import MacsView from './MacsView';
@@ -1113,7 +1115,7 @@ export default function App() {
                         </p>
                       </div>
                       <div className="flex gap-1.5 flex-wrap">
-                        {['ports', ...(selectedSwitch.hardware ? ['hardware', 'lacp'] : []), 'vlans', 'macs', 'stp', 'config'].map((t) => (
+                        {['ports', 'neighbors', ...(selectedSwitch.hardware ? ['hardware', 'lacp'] : []), 'vlans', 'macs', 'stp', 'config'].map((t) => (
                           <button
                             key={t}
                             onClick={() => setSwitchDetailTab(t)}
@@ -1122,11 +1124,14 @@ export default function App() {
                             }`}
                           >
                             {t === 'hardware' && <Cpu className="w-3 h-3" />}
+                            {t === 'neighbors' && <Cable className="w-3 h-3" />}
                             {t === 'lacp' && <Link2 className="w-3 h-3" />}
                             {t === 'config' && <History className="w-3 h-3" />}
                             {t === 'stp' && <GitBranch className="w-3 h-3" />}
                             {t === 'ports'
                               ? `Portas (${selectedSwitch.ports?.length || 0})`
+                              : t === 'neighbors'
+                              ? 'Vizinhos'
                               : t === 'hardware'
                               ? 'Hardware & PoE'
                               : t === 'lacp'
@@ -1154,6 +1159,20 @@ export default function App() {
                     {switchDetailTab === 'lacp' && <SwitchLacpTab sw={selectedSwitch} />}
 
                     {switchDetailTab === 'ports' && <SwitchPortsTab key={selectedSwitch.id} sw={selectedSwitch} onOpenPort={openPortDetail} />}
+
+                    {switchDetailTab === 'neighbors' && (
+                      <SwitchNeighborsTab
+                        key={selectedSwitch.id}
+                        sw={selectedSwitch}
+                        authFetch={authFetch}
+                        isAdmin={isAdmin}
+                        onOpenPort={(id) => {
+                          const port = selectedSwitch.ports?.find((p) => p.id === id);
+                          if (port) openPortDetail(port);
+                        }}
+                        onOpenSwitch={(id) => openSwitch(id, 'neighbors')}
+                      />
+                    )}
 
                     {switchDetailTab === 'vlans' && (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">

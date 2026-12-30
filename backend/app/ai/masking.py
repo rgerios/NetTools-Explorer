@@ -26,6 +26,7 @@ from app.models import (
     PolicyRule,
     Site,
     Switch,
+    SwitchNeighbor,
     SwitchPort,
     User,
     Vlan,
@@ -121,7 +122,7 @@ def known_names(db: Session) -> list[Name]:
     add("USUARIO", columns(WifiController.username))
     add("CLIENTE", columns(NotificationSettings.client_name), True)
     add("USUARIO", columns(User.username, Switch.username))
-    add("HOST", columns(SwitchPort.connected_device_name, SwitchPort.uplink_remote_device, HostName.name, PingTarget.name, PingTarget.address, Firewall.name), True)
+    add("HOST", columns(SwitchPort.connected_device_name, SwitchPort.uplink_remote_device, SwitchNeighbor.remote_device, HostName.name, PingTarget.name, PingTarget.address, Firewall.name), True)
     add("REDE", columns(KnownNetwork.name), True)
     add("NOMEVLAN", columns(Vlan.name))
     add("NOME", columns(Switch.serial_number, Firewall.serial, SwitchPort.description, Site.description, AppRule.name, PolicyRule.name, ManualTopology.name, ManualTopologyNode.label))
