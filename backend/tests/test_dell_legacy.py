@@ -3,6 +3,7 @@ the ones published with ntc-templates; the rest follows Dell's guides."""
 
 import socket
 import threading
+import time
 
 import paramiko
 import pytest
@@ -181,7 +182,7 @@ class Rules(paramiko.ServerInterface):
         return True
 
 
-def serve(listener, inside, sent):
+def serve(listener, inside, sent, pager=None):
     sock, _ = listener.accept()
     t = OldServer(sock)
     t.server_key_dict["ssh-rsa"] = legacy_ssh._RsaSha1(key=paramiko.RSAKey.generate(1024).key)
@@ -210,7 +211,18 @@ def serve(listener, inside, sent):
         command = line().strip()
         if command:
             sent.append(command)
-        ch.send("\r\n" + REPLIES.get(command, "" if not command or command.startswith("terminal") else "% Unrecognized command").replace("\n", "\r\n") + "\r\nPC-5448# ")
+        reply = REPLIES.get(command, "" if not command else "% Unrecognized command").split("\n")
+        ch.send("\r\n")
+        for i, text in enumerate(reply):
+            if pager and i and i % 5 == 0:
+                ch.send(pager[:8])
+                time.sleep(0.1)
+                ch.send(pager[8:])
+                if ch.recv(1) != b" ":
+                    return
+                ch.send("\r" + " " * len(pager) + "\r" if i % 2 else "\b \b" * len(pager))
+            ch.send(text + "\r\n")
+        ch.send("PC-5448# ")
 
 
 @pytest.mark.parametrize("inside", [True, False])
@@ -226,6 +238,30 @@ def test_powerconnect_over_its_old_ssh(db, inside):
     assert [(v.vlan_id, v.name) for v in db.query(Vlan)] == [(1, "1"), (220, "REDE LAN")]
     assert {m.port_name for m in db.query(MacEntry)} == {"g1", "g48"}
     assert all(x.startswith(("show ", "terminal ")) for x in sent)
+    listener.close()
+
+
+@pytest.mark.parametrize("pager", ["--More-- or (q)uit", "More: <space>,  Quit: q, One line: <return>"])
+def test_pages_are_turned(db, pager):
+    from app.collectors.config_collector import fetch_running_config
+
+    listener = socket.create_server(("127.0.0.1", 0))
+    sw = add_switch(db, "dell_powerconnect", ip_address="127.0.0.1", port=listener.getsockname()[1])
+    threading.Thread(target=serve, args=(listener, True, [], pager), daemon=True).start()
+    assert fetch_running_config(sw).splitlines() == PC_CONFIG.strip().splitlines()
+    threading.Thread(target=serve, args=(listener, True, [], pager), daemon=True).start()
+    result = c.collect_switch_data(sw, db)
+    assert (result["ports_collected"], result["vlans_collected"], result["macs_collected"]) == (4, 2, 2)
+    listener.close()
+
+
+def test_silence_is_explained(db, monkeypatch):
+    monkeypatch.setattr(legacy_ssh._Paged, "IDLE", 1)
+    monkeypatch.setitem(REPLIES, "show interfaces status", "Port\n" * 7)
+    listener = socket.create_server(("127.0.0.1", 0))
+    threading.Thread(target=serve, args=(listener, True, [], "Tecla desconhecida?"), daemon=True).start()
+    with pytest.raises(RuntimeError, match="parou de responder a 'show interfaces status' depois de"):
+        c.collect_switch_data(add_switch(db, "dell_powerconnect", ip_address="127.0.0.1", port=listener.getsockname()[1]), db)
     listener.close()
 
 

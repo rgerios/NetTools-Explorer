@@ -10,7 +10,7 @@ from hashlib import sha1
 
 import paramiko
 from cryptography.hazmat.primitives import hashes
-from netmiko.dell.dell_powerconnect import DellPowerConnectSSH
+from netmiko.dell.dell_powerconnect import DellPowerConnectSSH, DellPowerConnectTelnet
 from netmiko.ssh_dispatcher import CLASS_MAPPER
 from paramiko.kex_group14 import KexGroup14SHA256
 from paramiko.ssh_exception import BadAuthenticationType
@@ -52,7 +52,69 @@ class LegacyClient(paramiko.SSHClient):
             transport.auth_password(username, password or "")
 
 
-class PowerConnectSSH(DellPowerConnectSSH):
+# "--More-- or (q)uit", "More: <space>,  Quit: q, One line: <return>", "<--- More --->"
+_PAGER = re.compile(r"[^\n]*(?:-+ ?more ?-+|more: *<space>)[^\n]*$", re.IGNORECASE)
+
+
+def _as_on_screen(line: str) -> str:
+    """What is left of a line after the switch goes back and writes over it,
+    which is how it erases the pager."""
+    cells: list[str] = []
+    at = 0
+    for x in line.rstrip("\r"):
+        if x == "\r":
+            at = 0
+        elif x == "\b":
+            at = max(at - 1, 0)
+        else:
+            cells[at:at + 1] = [x]
+            at += 1
+    return "".join(cells).rstrip()
+
+
+class _Paged:
+    """Some models ignore the commands that turn paging off, so the pages are
+    turned here. A long reply is fine while the switch keeps sending."""
+
+    IDLE, TOTAL = 60, 300
+
+    def send_command(self, command_string, *args, **kw):
+        if args or kw.get("expect_string"):
+            return super().send_command(command_string, *args, **kw)
+        command = command_string.strip()
+        prompt = re.compile(rf"(?:^|[\r\n]){re.escape(self.base_prompt.rstrip('>#'))}[>#]\s*$")
+        self.clear_buffer()
+        self.write_channel(self.normalize_cmd(command))
+        out, start = "", time.monotonic()
+        last = start
+        while True:
+            time.sleep(0.05)
+            if new := self.read_channel():
+                out, last = out + new, time.monotonic()
+                continue  # looks for the end only when the switch stops
+            now = time.monotonic()
+            if now - last < 0.25:
+                continue
+            if m := _PAGER.search(out):
+                out, last = out[:m.start()] + "\0", now
+                self.write_channel(" ")
+            elif prompt.search(out) and (command in out or now - start > 5):
+                break
+            elif now - last > self.IDLE or now - start > self.TOTAL:
+                raise RuntimeError(f"o switch parou de responder a '{command}' depois de {len(out.splitlines())} linhas")
+        # Netmiko turns the "\\r" that erases the pager into line breaks.
+        out = re.sub(r"\0(?:[ \b\r]*\n)*", "", out)
+        lines = [_as_on_screen(x) for x in out.split("\n")]
+        if command in lines[0]:
+            lines = lines[1:]
+        return "\n".join(lines[:-1]).strip("\n")
+
+
+class PowerConnectTelnet(_Paged, DellPowerConnectTelnet):
+    pass
+
+
+class PowerConnectSSH(_Paged, DellPowerConnectSSH):
     def _get_ssh_client_instance(self):
         return LegacyClient()
 
@@ -78,3 +140,4 @@ class PowerConnectSSH(DellPowerConnectSSH):
 
 
 CLASS_MAPPER["dell_powerconnect"] = PowerConnectSSH
+CLASS_MAPPER["dell_powerconnect_telnet"] = PowerConnectTelnet
