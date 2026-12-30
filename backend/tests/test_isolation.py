@@ -118,7 +118,7 @@ def test_reader_changes_nothing(clients):
     allowed = [(m, p) for m, p in routes() if m != "GET" and clients("ALFA", m, p, token).status_code != 403]
     # Their own password and questions, and a test from the server that stores nothing
     # of the network. Asking needs the permission of the administrator (test_ai.py).
-    assert sorted(allowed) == [("DELETE", "/api/ai/questions"), ("POST", "/api/ai/ask"), ("POST", "/api/ai/preview"), ("POST", "/api/auth/password"), ("POST", "/api/tools/connect")]
+    assert sorted(allowed) == [("DELETE", "/api/ai/questions"), ("POST", "/api/ai/ask"), ("POST", "/api/ai/preview"), ("POST", "/api/auth/password"), ("POST", "/api/tools/connect"), ("POST", "/api/tools/traceroute")]
 
 
 def test_diagram_image_needs_a_session(clients):

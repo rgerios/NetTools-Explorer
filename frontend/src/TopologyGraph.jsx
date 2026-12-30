@@ -2,6 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Panel } from './ui';
 import { Legend, scoreColor } from './charts';
 
+const aps = (node) => {
+  const n = node.connected_devices?.filter((d) => d.device_type === 'ap').length;
+  return n ? `${n} ${n === 1 ? 'AP' : 'APs'}` : '';
+};
+
 const NODE_W = 156;
 const NODE_H = 54;
 const GAP_X = 22;
@@ -125,7 +130,7 @@ export default function TopologyGraph({ topology, switches, onOpenSwitch }) {
                   {n.name.length > 18 ? `${n.name.slice(0, 17)}…` : n.name}
                 </text>
                 <text x="28" y="40" className="topo-sub">
-                  {state === 'failed' ? 'queda simulada' : state === 'isolated' ? 'isolado' : n.site_name}
+                  {state === 'failed' ? 'queda simulada' : state === 'isolated' ? 'isolado' : [n.site_name, aps(n)].filter(Boolean).join(', ')}
                 </text>
               </g>
             );

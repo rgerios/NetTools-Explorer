@@ -323,9 +323,9 @@ def _ask(client, question="Qual switch tem mais erros?"):
 
 
 def _real_values(db):
-    from app.models import KnownNetwork, MacEntry, Site, Switch, SwitchPort, User
+    from app.models import KnownNetwork, MacEntry, Site, Switch, SwitchPort, User, WifiAp, WifiClient, WifiController
 
-    out = {v for m in (Switch.name, Switch.hostname, Switch.ip_address, Switch.serial_number, Site.name, KnownNetwork.name, KnownNetwork.cidr, MacEntry.mac_address, SwitchPort.connected_device_name, SwitchPort.connected_device_ip, SwitchPort.uplink_remote_device) for (v,) in db.query(m) if v}
+    out = {v for m in (Switch.name, Switch.hostname, Switch.ip_address, Switch.serial_number, Site.name, KnownNetwork.name, KnownNetwork.cidr, MacEntry.mac_address, SwitchPort.connected_device_name, SwitchPort.connected_device_ip, SwitchPort.uplink_remote_device, WifiAp.name, WifiAp.ip, WifiAp.version, WifiClient.name, WifiClient.ip, WifiClient.ssid, WifiController.name, WifiController.host) for (v,) in db.query(m) if v}
     return {v.lower() for v in out if len(v) > 3}
 
 
@@ -341,14 +341,15 @@ def test_no_real_value_of_any_query_leaves(client, db):
         return Turn(calls=[Call("0", "detalhes_do_switch", {"switch": fake["switch"]})])
 
     def every(outbox):
-        full = {"horas": 720, "dias": 90, "limite": 80, "switch": None}
+        full = {"horas": 720, "dias": 90, "limite": 80, "switch": None, "ap": None}
         calls = [Call(str(n), t.name, {k: v for k, v in full.items() if k in t.schema["properties"]}) for n, t in enumerate(TOOLS) if t.name != "detalhes_do_switch"]
-        return Turn(calls=calls[:service.CALLS_PER_STEP])
+        assert len(calls) <= 2 * service.CALLS_PER_STEP
+        return Turn(calls=calls[:service.CALLS_PER_STEP] if len(outbox) < 3 else calls[service.CALLS_PER_STEP:])
 
     def one(outbox):
         return Turn(calls=[Call("9", t.name, {"switch": fake["switch"]}) for t in TOOLS if "switch" in t.schema["properties"]])
 
-    FakeChat.script = [first, every, one, lambda o: Turn(text=f"O pior é o {fake['switch']}.")]
+    FakeChat.script = [first, every, every, one, lambda o: Turn(text=f"O pior é o {fake['switch']}.")]
     res = _ask(client, f"O que há de errado com o {name}?").json()
     assert res["status"] == "done", res
     assert res["answer"] == f"O pior é o {name}."
@@ -356,6 +357,7 @@ def test_no_real_value_of_any_query_leaves(client, db):
     sent = "\n".join(FakeChat.outbox)
     assert "A consulta falhou" not in sent and "inválid" not in sent and "Nenhum switch" not in sent
     assert len(FakeChat.outbox) == 1 + 1 + 6 + 4 or len(FakeChat.outbox) > 10
+    assert '"clientes_com_pior_sinal"' in sent and "APWIFI-001" in sent and "REDEWIFI-001" in sent
     low = sent.lower()
     leaked = [v for v in _real_values(db) if re.search(rf"(?<!\w){re.escape(v)}(?!\w)", low)]
     assert not leaked, leaked[:10]

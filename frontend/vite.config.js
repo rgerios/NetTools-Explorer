@@ -14,5 +14,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     allowedHosts: 'all',
+    // Used by `npm run dev` here in frontend/; server.js answers /api by itself.
+    proxy: { '/api': 'http://localhost:8000' },
   },
 })

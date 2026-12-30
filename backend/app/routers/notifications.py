@@ -16,6 +16,7 @@ from app.detection.security import RULES
 from app.models import NotificationChannel, NotificationEvent, NotificationSilence, Switch, User
 from app.notify.channels import Message, SendError, config, send, target
 from app.notify.service import get_settings, last_alert_id, previous_month, zone_of
+from app.wifi import ALERT_KINDS as WIFI_KINDS
 
 # Destinations and addresses are for administrators only.
 router = APIRouter(prefix="/api/notifications", tags=["notifications"], dependencies=[Depends(require_admin)])
@@ -64,7 +65,7 @@ class ChannelIn(BaseModel):
     url: Optional[str] = Field(default=None, max_length=2000)  # empty keeps the current one
     key: Optional[str] = Field(default=None, max_length=200)
     enabled: bool = True
-    group: Literal["all", "traffic", "security"] = "all"
+    group: Literal["all", "traffic", "security", "wifi"] = "all"
     min_severity: Literal["warning", "critical"] = "warning"
     include_details: bool = False
     send_closed: bool = True
@@ -94,7 +95,7 @@ class SilenceIn(BaseModel):
     @field_validator("kind")
     @classmethod
     def _kind(cls, v):
-        if v and v != "traffic" and v not in RULES:
+        if v and v != "traffic" and v not in RULES and v not in WIFI_KINDS:
             raise ValueError("tipo de alerta desconhecido")
         return v or None
 
@@ -238,4 +239,4 @@ def remove_silence(silence_id: int, db: Session = Depends(get_db)):
 
 @router.get("/kinds")
 def alert_kinds():
-    return [{"value": "traffic", "label": "Tráfego acima do normal"}] + [{"value": r.kind, "label": r.title} for r in RULES.values()]
+    return [{"value": "traffic", "label": "Tráfego acima do normal"}] + [{"value": r.kind, "label": r.title} for r in RULES.values()] + [{"value": k, "label": v} for k, v in WIFI_KINDS.items()]

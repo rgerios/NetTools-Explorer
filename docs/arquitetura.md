@@ -46,6 +46,7 @@ backend/app/
   capacity/       uso, projeção e destinos
   dependencies/   mapa, matriz e política
   notify/         canais de aviso
+  wifi/           leitura do controlador UniFi, porta de cada AP e avisos
   ai/             perguntas à IA: mascaramento, consultas e serviços
   reports/        resumo e PDF
   tools/          portas, DNS e WHOIS
@@ -65,7 +66,7 @@ Suba o banco e a API:
 ```bash
 docker compose up -d --build postgres backend
 ```
-E a interface, com recarga automática, em `http://localhost:5173`:
+E a interface, com recarga automática, em `http://localhost:3000`:
 ```bash
 cd frontend && npm install && npm run dev
 ```
@@ -84,3 +85,6 @@ Cria localidades, 8 switches e semanas de dados fictícios. Use em uma instânci
 ./deploy.sh up -i demo
 ```
 Entre como administrador e, em **Switches**, clique em **Carregar Demo Enterprise**. O botão aparece enquanto não há nenhum switch cadastrado.
+
+### Servidor de demonstração em Node
+`server.js` e `server/` são uma API **simulada**, com dados fictícios em memória, para mostrar a interface sem banco nem Docker (`npm install && npm run dev`, na raiz). Não fala com equipamentos e não faz parte da instalação. Só ali aparecem PoE, SFP, LACP, teste de cabo e ações em porta, que a aplicação real não coleta nem executa. A tela Wi-Fi não existe nele.

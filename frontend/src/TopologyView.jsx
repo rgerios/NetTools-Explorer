@@ -1,5 +1,5 @@
 import React from 'react';
-import { GitBranch, Monitor, Phone } from 'lucide-react';
+import { GitBranch, Monitor, Phone, Wifi } from 'lucide-react';
 import TopologyGraph from './TopologyGraph';
 import { CARD, PageHeader } from './ui';
 
@@ -9,7 +9,7 @@ export default function TopologyView({ topology, switches, onOpenSwitch }) {
       <PageHeader
         icon={GitBranch}
         title="Topologia Automática & Uplinks"
-        subtitle="Mapeamento automático de vizinhos CDP/LLDP: uplinks entre switches e telefones/estações conectados"
+        subtitle="Mapeamento automático de vizinhos CDP/LLDP: uplinks entre switches, e telefones, estações e APs conectados"
       />
 
       {topology.nodes.length > 0 && <TopologyGraph topology={topology} switches={switches} onOpenSwitch={onOpenSwitch} />}
@@ -46,17 +46,17 @@ export default function TopologyView({ topology, switches, onOpenSwitch }) {
               {node.connected_devices?.length > 0 && (
                 <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-700/60">
                   <div className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">
-                    Telefones & Estações ({node.connected_devices.length})
+                    Telefones, estações e APs ({node.connected_devices.length})
                   </div>
                   <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
                     {node.connected_devices.map((dev, idx) => {
-                      const DevIcon = dev.device_type === 'phone' ? Phone : Monitor;
+                      const DevIcon = { phone: Phone, ap: Wifi }[dev.device_type] || Monitor;
                       return (
                         <div
                           key={idx}
                           className="text-[11px] flex items-center gap-2 bg-slate-50 dark:bg-slate-700/40 border border-slate-100 dark:border-slate-700/60 rounded-lg px-2.5 py-1.5"
                         >
-                          <DevIcon className={`w-3.5 h-3.5 shrink-0 ${dev.device_type === 'phone' ? 'text-cyan-600' : 'text-violet-600'}`} />
+                          <DevIcon className={`w-3.5 h-3.5 shrink-0 ${{ phone: 'text-cyan-600', ap: 'text-emerald-600' }[dev.device_type] || 'text-violet-600'}`} />
                           <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 shrink-0">{dev.port_name}</span>
                           <span className="text-slate-600 dark:text-slate-300 truncate">{dev.device_name || '-'}</span>
                           {dev.device_ip && (

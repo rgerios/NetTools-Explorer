@@ -5,7 +5,7 @@
 As imagens usam o ambiente de demonstração, com nomes e endereços fictícios.
 
 **Monitoramento:** [Painel](#painel) · [Resumo executivo](#resumo-executivo) · [Desempenho](#desempenho) · [Status](#status) · [Diagnóstico](#diagnóstico) · [Tráfego](#tráfego) · [Alertas](#alertas) · [Dependências](#dependências) · [Capacidade](#capacidade) · [Syslogs](#syslogs) · [Ferramentas](#ferramentas)
-**Inventário:** [Switches](#switches) · [Topologia](#topologia) · [Topologia manual](#topologia-manual) · [Busca de MAC](#busca-de-mac)
+**Inventário:** [Switches](#switches) · [Topologia](#topologia) · [Topologia manual](#topologia-manual) · [Wi-Fi](#wi-fi) · [VLANs e configurações](#vlans-e-configurações) · [Rastrear IP / MAC](#rastrear-ip--mac)
 **Sistema:** [Coleta sFlow](#coleta-sflow) · [Firewalls](#firewalls) · [Notificações](#notificações) · [Automação](#automação) · [Logs da aplicação](#logs-da-aplicação) · [Usuários](#usuários)
 
 ## Entrada e busca rápida
@@ -214,6 +214,11 @@ Aceita até 200 destinos e 1.000 testes por vez, com repetição, gráfico ao vi
 
 WHOIS e DNS públicos enviam o que foi pesquisado para fora da rede. Começam desligados até um administrador autorizar em **Permissões**.
 
+### Traceroute / MTR
+Mostra cada equipamento até o destino e onde a perda começa. O teste usa ping (ICMP, IPv4) e parte do servidor. Perda só em saltos do meio não é problema: são equipamentos que respondem pouco a ping.
+
+![Traceroute](images/traceroute.webp)
+
 ---
 
 # Inventário
@@ -236,6 +241,30 @@ Uma cópia por dia, com a diferença em relação à anterior.
 
 ![Versões da configuração](images/switch-config.webp)
 
+### Detalhe da porta
+**Ao vivo** lê os contadores duas vezes para mostrar se os erros estão subindo agora. **Comandos** traz textos prontos para copiar: a aplicação não os envia ao switch.
+
+![Comandos prontos de uma porta](images/porta-comandos.webp)
+
+## Wi-Fi
+APs lidos do controlador UniFi: estado, clientes, canais e em qual switch e porta cada um está ligado.
+
+![APs](images/wifi.webp)
+
+O detalhe mostra cada rádio e o histórico de ocupação do canal, retransmissões e clientes.
+
+![Detalhe do AP](images/wifi-detalhe.webp)
+
+- **Clientes** lista quem está conectado agora, com rede, sinal e AP. Só a última leitura é guardada.
+- **AP fora do ar** abre um alerta e pode gerar notificação. A hipótese usa o estado do switch, a porta e o syslog dela.
+- **Canal congestionado, retransmissões, clientes demais e sinal fraco** aparecem no Painel. Os limites ficam em **Configuração**.
+- Se o controlador parar de responder, os APs aparecem como "Desconhecido", e não com o último estado.
+- A porta é achada pelo MAC do AP nas coletas dos switches. AP ligado sem fio a outro AP (mesh) não tem porta.
+
+![Alerta de AP fora do ar](images/wifi-alerta.webp)
+
+Para cadastrar: [Conectar equipamentos](equipamentos.md#controlador-unifi).
+
 ## Topologia
 Montada com os vizinhos CDP e LLDP. As cores mostram a saúde de cada switch.
 
@@ -250,10 +279,23 @@ Desenhe a rede sobre a planta do local, com switches cadastrados e outros elemen
 
 ![Topologia manual](images/topologia-manual.webp)
 
-## Busca de MAC
-Encontra o switch e a porta de um equipamento, com o MAC inteiro ou parte dele.
+## Rastrear IP / MAC
+Em que switch e porta um equipamento está. Aceita IP, MAC (inteiro ou parte), nome, porta ou switch.
 
-![Busca de MAC](images/busca-mac.webp)
+![Rastrear IP / MAC](images/busca-mac.webp)
+
+O IP e o nome vêm do LLDP/CDP e do controlador Wi-Fi. A tabela ARP não é coletada, então nem todo MAC tem IP.
+
+**Caminho L2** mostra os switches e portas entre dois pontos e avisa quando a VLAN não passa em algum deles. Usa a última coleta.
+
+![Caminho entre dois pontos](images/caminho.webp)
+
+## VLANs e configurações
+Onde cada VLAN existe, com aviso de nome diferente ou de VLAN que não passa entre switches.
+
+![VLANs](images/vlans.webp)
+
+Também busca um texto na última configuração de todos os switches e compara dois deles. Para analistas, senhas e chaves ficam ocultas também na busca.
 
 ---
 

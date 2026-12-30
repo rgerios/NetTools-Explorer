@@ -74,4 +74,7 @@ relatorio detalhe detalhes detalhado simples curto tecnico tecnica fale falar co
 corrija fazer acao acoes proximo proxima proximos proximas passos passo primeiro depois antes durante ola oi obrigado obrigada favor bem vindo
 vindos existe existem tenho temos algo nada tudo parte lugar lado vizinho vizinhos cabo cabos cpu memoria processador temperatura energia
 loop loops tempestade vlan vlans ip ips mac macs sflow syslogs tambem so somente apenas mostrando qualidade internet wifi voz telefonia
+ap aps wi fi unifi ubiquiti ponto pontos acesso access point points sem fio wireless sinal fraco fraca fortes forte canal canais radio radios
+interferencia retransmissao retransmissoes congestionado congestionados cobertura conectado conectados conectada conectadas controlador controladora
+clientes roaming ssid ssids ghz dbm celular celulares notebook notebooks mesh satisfacao
 """.split())

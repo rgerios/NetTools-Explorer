@@ -19,20 +19,6 @@ const TABS = [
   { value: 'trace', label: 'Caminho L2 (Path Trace)' },
 ];
 
-const QUICK_SEARCHES = [
-  { label: '10.10.3.12', hint: 'IP' },
-  { label: 'Cisco', hint: 'OUI' },
-  { label: 'Dell', hint: 'OUI' },
-  { label: 'TEL-HOSP', hint: 'VoIP' },
-  { label: 'AP-HOSP', hint: 'Wi-Fi' },
-];
-
-const QUICK_TRACES = [
-  { label: 'Hospital → Clínica X', from: '10.10.3.12', to: '10.10.6.12' },
-  { label: 'VLAN 30 (Financeiro) → Core', from: '10.10.4.12', to: 'SW-HOSP-CORE-01' },
-  { label: 'Hospital → Sede Adm', from: 'PC-HOSP-02', to: 'PC-ADM-02' },
-];
-
 export default function MacsView({ authFetch, pushToast, onOpenPort }) {
   const [subTab, setSubTab] = useState('search');
 
@@ -44,8 +30,8 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
   const [loading, setLoading] = useState(false);
 
   // Path trace state
-  const [fromQuery, setFromQuery] = useState('10.10.3.12');
-  const [toQuery, setToQuery] = useState('10.10.6.12');
+  const [fromQuery, setFromQuery] = useState('');
+  const [toQuery, setToQuery] = useState('');
   const [trace, setTrace] = useState(null);
   const [traceError, setTraceError] = useState('');
   const [tracing, setTracing] = useState(false);
@@ -104,7 +90,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
       <PageHeader
         icon={Search}
         title="Rastrear IP / MAC"
-        subtitle="Cruze tabela ARP, MAC e fabricante (OUI) para localizar a porta exata de borda e o caminho L2 entre dois pontos"
+        subtitle="Descubra em que switch e porta um equipamento está ligado, e o caminho entre dois pontos"
       >
         <Segmented options={TABS} value={subTab} onChange={setSubTab} />
       </PageHeader>
@@ -116,7 +102,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Digite IP, MAC (aa:bb ou 001e.f7), hostname, fabricante (OUI) ou porta..."
+                placeholder="IP, MAC (inteiro ou parte), nome, porta ou switch"
                 className="flex-1 min-w-[260px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
               />
               <button type="submit" disabled={loading} className={BTN.primary + ' px-5 py-2.5'}>
@@ -126,35 +112,6 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
             </form>
 
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-slate-400 dark:text-slate-500 text-[11px]">Exemplos:</span>
-                {QUICK_SEARCHES.map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => {
-                      setQuery(item.label);
-                      runSearch(item.label, edgeOnly);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700/60 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-slate-700 dark:text-slate-200 font-mono text-[11px] transition"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuery('');
-                      runSearch('', edgeOnly);
-                    }}
-                    className="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                  >
-                    Limpar
-                  </button>
-                )}
-              </div>
-
               <label className="inline-flex items-center gap-2 cursor-pointer select-none text-slate-600 dark:text-slate-300">
                 <input
                   type="checkbox"
@@ -170,15 +127,15 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
           <div className={`${CARD} overflow-x-auto`}>
             <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
               <span>
-                {searched ? `${results.length} registro(s) encontrado(s)` : 'Carregando tabela ARP/MAC...'}
+                {searched ? `${results.length >= 200 ? 'Mostrando os 200 primeiros' : `${results.length} encontrados`}` : 'Carregando…'}
               </span>
-              <span>ARP sincronizado via Core (SW-HOSP-CORE-01)</span>
+              <span>IP e nome vêm do LLDP/CDP e do Wi-Fi</span>
             </div>
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
                 <tr>
                   <th className="p-3 font-semibold">IP / Hostname</th>
-                  <th className="p-3 font-semibold">MAC &amp; Fabricante (OUI)</th>
+                  <th className="p-3 font-semibold">MAC</th>
                   <th className="p-3 font-semibold">Switch / Localidade</th>
                   <th className="p-3 font-semibold">Porta</th>
                   <th className="p-3 font-semibold">VLAN</th>
@@ -196,7 +153,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
                     </td>
                     <td className="p-3">
                       <div className="font-mono font-semibold text-slate-900 dark:text-slate-50">{r.mac_address}</div>
-                      <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">{r.vendor_oui}</div>
+                      <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">{r.wifi ? `Wi-Fi: ${r.wifi}` : r.vendor_oui}</div>
                     </td>
                     <td className="p-3">
                       <div className="font-semibold text-slate-900 dark:text-slate-50">{r.switch_name}</div>
@@ -221,10 +178,10 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">{r.port_description}</div>
                       )}
                     </td>
-                    <td className="p-3 font-mono font-semibold">VLAN {r.vlan_id ?? '-'}</td>
+                    <td className="p-3 font-mono font-semibold">{r.vlan_id ?? '-'}</td>
                     <td className="p-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        {onOpenPort && (
+                        {onOpenPort && r.port_id && (
                           <button
                             type="button"
                             onClick={() => onOpenPort(r.switch_id, r.port_id)}
@@ -265,7 +222,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
         <div className="space-y-4">
           <Panel
             title="Rastreamento de caminho L2 (switch a switch)"
-            hint="Descubra por quais switches, uplinks e portas o tráfego passa entre dois IPs, MACs, hostnames ou switches, com verificação de continuidade de VLAN."
+            hint="Descubra por quais switches, uplinks e portas o tráfego passa entre dois IPs, MACs, hostnames ou switches, com verificação de continuidade de VLAN. Vem dos vizinhos LLDP/CDP e MACs da última coleta."
           >
             <form
               onSubmit={(e) => {
@@ -295,24 +252,6 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
               </button>
             </form>
 
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-slate-400 dark:text-slate-500">Cenários rápidos:</span>
-              {QUICK_TRACES.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    setFromQuery(preset.from);
-                    setToQuery(preset.to);
-                    runTrace(preset.from, preset.to);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700/60 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-slate-700 dark:text-slate-200 transition"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-
             {traceError && <p className="mt-3 text-xs text-rose-600 dark:text-rose-400">{traceError}</p>}
           </Panel>
 
@@ -333,7 +272,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
               ) : (
                 <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 p-3.5 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-300 font-medium">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  Caminho completo em {trace.hops.length} switch(es){trace.routed ? ' (com roteamento inter-VLAN no Core/Firewall)' : ' na mesma VLAN sem quebras de trunk'}.
+                  Caminho por {trace.hops.length} {trace.hops.length === 1 ? 'switch' : 'switches'}. {trace.routed ? 'As VLANs são diferentes: o tráfego também passa por um roteador ou firewall, que não aparece aqui.' : 'Nenhum bloqueio de VLAN encontrado no que foi coletado.'}
                 </div>
               )}
 
@@ -349,7 +288,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
                       {data.ip || '-'} {data.mac ? `• ${data.mac}` : ''}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {data.vendor_oui} • VLAN {data.vlan_id ?? '-'} • {data.switch_name}
+                      {[data.vendor_oui, data.vlan_id != null && `VLAN ${data.vlan_id}`, data.switch_name].filter(Boolean).join(' • ')}
                       {data.port_name ? ` (${data.port_name})` : ''}
                     </div>
                   </div>
@@ -404,7 +343,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
                                   : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
                               }`}
                             >
-                              OUT: <strong>{hop.egress_port.name}</strong> ({hop.egress_port.speed})
+                              OUT: <strong>{hop.egress_port.name}</strong>{hop.egress_port.speed && ` (${hop.egress_port.speed})`}
                             </button>
                           )}
                         </div>

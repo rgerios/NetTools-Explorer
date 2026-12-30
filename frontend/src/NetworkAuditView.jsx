@@ -38,6 +38,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
   // VLAN explorer state
   const [vlanData, setVlanData] = useState(null);
   const [selectedVlanId, setSelectedVlanId] = useState(null);
+  const [vlanError, setVlanError] = useState('');
 
   // Global config search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -53,7 +54,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
 
   useEffect(() => {
     authFetch(`${API}/switches/vlans/explorer`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
       .then((d) => {
         if (d) {
           setVlanData(d);
@@ -61,14 +62,14 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
           setSelectedVlanId(withWarn?.vlan_id ?? d.vlans[0]?.vlan_id ?? null);
         }
       })
-      .catch(() => {});
+      .catch(() => setVlanError('Não foi possível carregar as VLANs. Tente novamente.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (switches.length >= 2 && !leftId && !rightId) {
-      const acc1 = switches.find((s) => s.name === 'SW-HOSP-ACC-01') || switches[0];
-      const acc2 = switches.find((s) => s.name === 'SW-HOSP-ACC-02') || switches[1];
+      const acc1 = switches[0];
+      const acc2 = switches[1];
       setLeftId(String(acc1.id));
       setRightId(String(acc2.id));
     }
@@ -132,7 +133,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
                 label="Com inconsistências"
                 value={vlanData.with_warnings}
                 glow={vlanData.with_warnings > 0 ? 'var(--viz-warning)' : 'var(--viz-good)'}
-                note="VLAN ausente em trunk upstream ou nome divergente"
+                note="Nome diferente, ou não passa entre switches"
               />
               <StatPill
                 label="Switches auditados"
@@ -240,7 +241,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
                   </div>
                 </Panel>
               ) : (
-                <div className={`${CARD} p-8 text-center text-xs text-slate-400`}>Carregando inventário de VLANs...</div>
+                <div className={`${CARD} p-8 text-center text-xs text-slate-400`}>{vlanError || (vlanData ? 'Nenhuma VLAN coletada ainda.' : 'Carregando…')}</div>
               )}
             </div>
           </div>
@@ -295,7 +296,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
           {searchResults && (
             <div className="space-y-3">
               <div className="text-xs text-slate-500 dark:text-slate-400">
-                <strong>{searchResults.total_matches}</strong> ocorrência(s) em <strong>{searchResults.total_switches}</strong> switch(es) para{' '}
+                <strong>{searchResults.total_matches}</strong> ocorrência(s) em <strong>{searchResults.total_switches}</strong> switch(es){searchResults.searched != null && `, de ${searchResults.searched} com configuração guardada,`} para{' '}
                 <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{searchResults.query}</code>
               </div>
               {searchResults.results.length === 0 ? (
@@ -345,7 +346,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
         <div className="space-y-4">
           <Panel
             title="Comparar configuração entre dois switches"
-            hint="Ideal para auditar padronização entre switches da mesma camada (ex.: SW-HOSP-ACC-01 vs SW-HOSP-ACC-02)."
+            hint="Ideal para auditar padronização entre switches da mesma camada."
           >
             <div className="flex flex-wrap items-center gap-2.5">
               <select
@@ -355,7 +356,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
               >
                 {switches.map((s) => (
                   <option key={s.id} value={s.id}>
-                    Base: {s.name} ({s.site_name})
+                    Base: {s.name}{s.site_name && ` (${s.site_name})`}
                   </option>
                 ))}
               </select>
@@ -367,7 +368,7 @@ export default function NetworkAuditView({ authFetch, switches, onOpenSwitch, pu
               >
                 {switches.map((s) => (
                   <option key={s.id} value={s.id}>
-                    Comparado: {s.name} ({s.site_name})
+                    Comparado: {s.name}{s.site_name && ` (${s.site_name})`}
                   </option>
                 ))}
               </select>

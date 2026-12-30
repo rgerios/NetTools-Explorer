@@ -5,7 +5,7 @@ import { BTN, PageHeader, Panel } from './ui';
 const INPUT = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs disabled:opacity-60';
 const MUTED = 'text-slate-500 dark:text-slate-400';
 const KINDS = { email: 'E-mail', teams: 'Teams', slack: 'Slack', webhook: 'Webhook' };
-const GROUPS = { all: 'Todos os alertas', traffic: 'Só tráfego', security: 'Só segurança' };
+const GROUPS = { all: 'Todos os alertas', traffic: 'Só tráfego', security: 'Só segurança', wifi: 'Wi-Fi' };
 const HOURS = [[1, '1 hora'], [4, '4 horas'], [24, '1 dia'], [168, '7 dias'], [720, '30 dias']];
 const EMPTY = { name: '', kind: 'email', to: '', url: '', key: '', enabled: true, group: 'all', min_severity: 'warning', include_details: false, send_closed: true, send_report: false };
 const when = (v) => new Date(`${v}Z`).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });

@@ -76,6 +76,7 @@ import { SwitchHardwareTab, SwitchLacpTab } from './SwitchHardwarePanels';
 import SyslogsView from './SyslogsView';
 import TopologyView from './TopologyView';
 import UsersView from './UsersView';
+import WifiView from './WifiView';
 import { ErrorBoundary } from './ErrorBoundary';
 import { errorText } from './errors';
 import { AmbientBackground, useEffectsPreference } from './effects';
@@ -815,6 +816,7 @@ export default function App() {
         { id: 'switches', label: 'Switches', icon: Server },
         { id: 'vlans-configs', label: 'VLANs & Configs', icon: Layers },
         { id: 'macs', label: 'Rastrear IP / MAC', icon: Search },
+        { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
         { id: 'topology', label: 'Topologia', icon: GitBranch },
         { id: 'manual-topology', label: 'Topologia manual', icon: Map },
       ],
@@ -1104,7 +1106,7 @@ export default function App() {
                         </p>
                       </div>
                       <div className="flex gap-1.5 flex-wrap">
-                        {['ports', 'hardware', 'lacp', 'vlans', 'macs', 'stp', 'config'].map((t) => (
+                        {['ports', ...(selectedSwitch.hardware ? ['hardware', 'lacp'] : []), 'vlans', 'macs', 'stp', 'config'].map((t) => (
                           <button
                             key={t}
                             onClick={() => setSwitchDetailTab(t)}
@@ -1190,7 +1192,7 @@ export default function App() {
                                 <th className="py-2 pr-3 font-semibold">Descrição</th>
                                 <th className="py-2 pr-3 font-semibold">Status</th>
                                 <th className="py-2 pr-3 font-semibold">Tipo / VLAN</th>
-                                <th className="py-2 pr-3 font-semibold">PoE / SFP</th>
+                                {selectedSwitch.hardware && <th className="py-2 pr-3 font-semibold">PoE / SFP</th>}
                                 <th className="py-2 font-semibold">Uplink / Vizinho</th>
                               </tr>
                             </thead>
@@ -1217,7 +1219,7 @@ export default function App() {
                                     </span>
                                   </td>
                                   <td className="py-2 pr-3">{p.port_type === 'trunk' ? 'Trunk' : `VLAN ${p.native_vlan || '-'}`}</td>
-                                  <td className="py-2 pr-3">
+                                  {selectedSwitch.hardware && <td className="py-2 pr-3">
                                     {p.sfp?.present ? (
                                       <span
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
@@ -1235,7 +1237,7 @@ export default function App() {
                                     ) : (
                                       '-'
                                     )}
-                                  </td>
+                                  </td>}
                                   <td className="py-2">
                                     {p.is_uplink ? (
                                       <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full font-medium">
@@ -1535,6 +1537,7 @@ export default function App() {
             pushToast={pushToast}
           />
         )}
+        {tab === 'wifi' && <WifiView authFetch={authFetch} isAdmin={isAdmin} onOpenSwitch={openSwitch} />}
 
         {tab === 'topology' && <TopologyView topology={topology} switches={overview?.switches || []} onOpenSwitch={openSwitch} />}
 

@@ -8,15 +8,8 @@ const MODES = [
   { value: 'mtr', label: 'MTR (estatísticas)' },
   { value: 'traceroute', label: 'Traceroute' },
 ];
-const PRESETS = [
-  { label: 'Filial Norte (VPN)', host: '192.0.2.202' },
-  { label: 'Servidor ERP', host: '192.0.2.203' },
-  { label: 'Internet (1.1.1.1)', host: '1.1.1.1' },
-  { label: 'SW-CLIN-ACC-02', host: '192.0.2.22' },
-];
-
 export default function TraceroutePanel({ request, allowed }) {
-  const [host, setHost] = useState('192.0.2.202');
+  const [host, setHost] = useState('');
   const [mode, setMode] = useState('mtr');
   const [count, setCount] = useState(5);
   const [data, setData] = useState(null);
@@ -31,7 +24,7 @@ export default function TraceroutePanel({ request, allowed }) {
     try {
       const res = await request('/traceroute', {
         method: 'POST',
-        body: { host: target.trim(), mode: selectedMode, count: Number(count) || 5, max_hops: 15 },
+        body: { host: target.trim(), mode: selectedMode, count: Number(count) || 5, max_hops: 20 },
       });
       setData(res);
     } catch (err) {
@@ -46,7 +39,7 @@ export default function TraceroutePanel({ request, allowed }) {
     if (!data) return;
     const header = `${data.mode.toUpperCase()} para ${data.target} (${data.sent} pacotes/salto)\nSalto\tHost/IP\tPerda%\tMédia\tMelhor\tPior\tJitter`;
     const rows = data.hops.map(
-      (h) => `${h.hop}\t${h.name} (${h.ip})\t${h.loss_pct}%\t${h.avg_ms ?? '*'}ms\t${h.best_ms ?? '*'}ms\t${h.worst_ms ?? '*'}ms\t${h.jitter_ms ?? '*'}ms`
+      (h) => `${h.hop}\t${h.ip ? `${h.name || h.ip} (${h.ip})` : 'sem resposta'}\t${h.loss_pct}%\t${h.avg_ms ?? '*'}ms\t${h.best_ms ?? '*'}ms\t${h.worst_ms ?? '*'}ms\t${h.jitter_ms ?? '*'}ms`
     );
     try {
       await navigator.clipboard.writeText([header, ...rows, '', `Diagnóstico: ${data.diagnosis}`].join('\n'));
@@ -57,17 +50,18 @@ export default function TraceroutePanel({ request, allowed }) {
     }
   };
 
+  const warn = Boolean(data && (data.bottleneck_hop || data.status === 'incomplete'));
   const maxAvg = data ? Math.max(10, ...data.hops.map((h) => h.avg_ms || 0)) : 10;
 
   return (
     <div className="space-y-4">
       <Panel
         title="Traceroute / MTR (caminho salto a salto)"
-        hint="Isole exatamente em qual roteador, firewall, túnel VPN ou operadora começam a perda de pacotes e a latência."
+        hint="Mostra cada equipamento até o destino e onde a perda começa. O teste parte do servidor da aplicação."
         action={<Segmented options={MODES} value={mode} onChange={setMode} />}
       >
         {!allowed ? (
-          <p className={`text-xs ${MUTED}`}>Testes sob demanda estão desabilitados para analistas nas permissões abaixo.</p>
+          <p className={`text-xs ${MUTED}`}>O administrador desligou os testes para analistas.</p>
         ) : (
           <>
             <form
@@ -81,7 +75,7 @@ export default function TraceroutePanel({ request, allowed }) {
                 required
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
-                placeholder="IP ou domínio (ex: 192.0.2.202)"
+                placeholder="IP ou domínio "
                 spellCheck={false}
                 className={`${INPUT} w-64 font-mono`}
               />
@@ -104,22 +98,6 @@ export default function TraceroutePanel({ request, allowed }) {
               </button>
             </form>
 
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className={MUTED}>Destinos rápidos:</span>
-              {PRESETS.map((p) => (
-                <button
-                  key={p.host}
-                  type="button"
-                  onClick={() => {
-                    setHost(p.host);
-                    run(p.host, mode);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700/60 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-slate-700 dark:text-slate-200 transition"
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
           </>
         )}
         {error && <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
@@ -138,12 +116,12 @@ export default function TraceroutePanel({ request, allowed }) {
         >
           <div
             className={`mb-4 rounded-xl border p-3.5 text-xs flex items-start gap-2.5 ${
-              data.bottleneck_hop
+              warn
                 ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200'
                 : 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
             }`}
           >
-            {data.bottleneck_hop ? (
+            {warn ? (
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
             ) : (
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
@@ -151,7 +129,7 @@ export default function TraceroutePanel({ request, allowed }) {
             <div>
               <div className="font-semibold flex items-center gap-1.5">
                 <Route className="w-3.5 h-3.5" />
-                {data.bottleneck_hop ? `Gargalo identificado a partir do Salto ${data.bottleneck_hop}` : 'Rota saudável'}
+                {data.bottleneck_hop ? `Perda a partir do salto ${data.bottleneck_hop}` : warn ? 'O destino não foi alcançado' : 'Destino alcançado'}
               </div>
               <p className="mt-0.5 leading-relaxed">{data.diagnosis}</p>
             </div>
@@ -163,7 +141,7 @@ export default function TraceroutePanel({ request, allowed }) {
                 <tr>
                   <th className="py-2 pr-3 font-semibold">#</th>
                   <th className="py-2 pr-3 font-semibold">Host / IP</th>
-                  <th className="py-2 pr-3 font-semibold">Rede / ASN</th>
+                  <th className="py-2 pr-3 font-semibold">Rede</th>
                   <th className="py-2 pr-3 font-semibold text-right">Perda</th>
                   <th className="py-2 pr-3 font-semibold text-right">Último</th>
                   <th className="py-2 pr-3 font-semibold text-right">Média</th>
@@ -174,23 +152,19 @@ export default function TraceroutePanel({ request, allowed }) {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
                 {data.hops.map((h) => {
-                  const isBad = h.hop === data.bottleneck_hop || h.loss_pct >= 5;
+                  const isBad = data.bottleneck_hop && h.hop >= data.bottleneck_hop;
                   const pct = h.avg_ms != null ? Math.min(100, Math.max(4, Math.round((h.avg_ms / maxAvg) * 100))) : 0;
                   return (
                     <tr key={h.hop} className={isBad ? 'bg-amber-50/70 dark:bg-amber-500/10' : ''}>
                       <td className="py-2.5 pr-3 font-mono font-bold text-slate-500">{h.hop}</td>
                       <td className="py-2.5 pr-3">
-                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-50">{h.ip}</div>
-                        {h.name !== h.ip && <div className="text-[11px] text-slate-500 dark:text-slate-400">{h.name}</div>}
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-50">{h.ip || 'Sem resposta'}</div>
+                        {h.name && h.name !== h.ip && <div className="text-[11px] text-slate-500 dark:text-slate-400">{h.name}</div>}
                       </td>
-                      <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300">{h.asn}</td>
+                      <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300">{h.network || h.asn || '-'}</td>
                       <td
                         className={`py-2.5 pr-3 text-right font-mono font-semibold ${
-                          h.loss_pct >= 5
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : h.loss_pct > 0
-                            ? 'text-amber-600 dark:text-amber-300'
-                            : 'text-emerald-600 dark:text-emerald-400'
+                          isBad ? 'text-rose-600 dark:text-rose-400' : h.loss_pct > 0 ? MUTED : 'text-emerald-600 dark:text-emerald-400'
                         }`}
                       >
                         {h.loss_pct}%

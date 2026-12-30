@@ -1,3 +1,4 @@
+import threading
 import time
 from typing import Literal
 
@@ -11,15 +12,17 @@ from app.auth import get_current_user, require_admin
 from app.database import get_db
 from app.flows.inventory import NetworkNames
 from app.flows.names import dns_settings, host_names
+from app.diagnostics.settings import get_settings as diagnostic_settings
 from app.models import ToolSettings, User
-from app.tools import lookup
+from app.tools import lookup, traceroute
 from app.tools.connect import run_tests
-from app.tools.targets import MAX_HOSTS, MAX_TESTS, parse_hosts, parse_ports
+from app.tools.targets import MAX_HOSTS, MAX_TESTS, forbidden, parse_hosts, parse_ports, valid_host
 
 router = APIRouter(prefix="/api/tools", tags=["tools"])
 
 LOG_AGAIN = 600  # seconds; a test repeating every few seconds is one line in the log
 _logged: dict[tuple, float] = {}
+_traces = threading.BoundedSemaphore(3)
 
 
 class SettingsIn(BaseModel):
@@ -33,6 +36,13 @@ class TestIn(BaseModel):
     mode: Literal["tcp", "ping", "both"] = "tcp"
     timeout: float = Field(default=1.5, ge=0.5, le=5)
     tls: bool = False
+
+
+class TraceIn(BaseModel):
+    host: str = Field(min_length=1, max_length=253)
+    mode: Literal["mtr", "traceroute"] = "mtr"
+    count: int = Field(default=5, ge=1, le=20)
+    max_hops: int = Field(default=20, ge=1, le=30)
 
 
 def get_settings(db: Session) -> ToolSettings:
@@ -94,6 +104,34 @@ def connect(payload: TestIn, db: Session = Depends(get_db), user: User = Depends
         names = ", ".join(list(hosts)[:5]) + (f" e mais {len(hosts) - 5}" if len(hosts) > 5 else "")
         log_event(level="info", source="tools", message=f"{user.username} testou {names} ({total} testes)")
     return StreamingResponse(run_tests(hosts, ping, payload.timeout, payload.tls), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+
+
+@router.post("/traceroute")
+def trace(payload: TraceIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if user.role != "admin" and not get_settings(db).analysts_can_test:
+        raise HTTPException(403, "O administrador desligou os testes para analistas")
+    host = payload.host.strip()
+    if not valid_host(host):
+        raise HTTPException(422, "Destino inválido")
+    count = payload.count if payload.mode == "mtr" else 3
+    if not _traces.acquire(blocking=False):
+        raise HTTPException(429, "Já há testes de caminho em andamento. Tente em alguns segundos")
+    try:
+        ip = _answer(lambda: traceroute.resolve(host))
+        answers = traceroute.probe(ip, count, payload.max_hops)
+    except PermissionError:
+        raise HTTPException(503, "O servidor não tem permissão para enviar pacotes ICMP")
+    finally:
+        _traces.release()
+    log_event(level="info", source="tools", message=f"{user.username} testou o caminho até {host}")
+    out = traceroute.summarize(ip, answers, count, diagnostic_settings(db).loss_warn_pct)
+    names, networks = host_names(db, [h["ip"] for h in out["hops"]]), NetworkNames(db)
+    for h in out["hops"]:
+        network = networks.find(h["ip"]) if h["ip"] else None
+        inside = bool(h["ip"]) and forbidden(h["ip"])
+        h["name"] = "Rede interna deste servidor" if inside else names.get(h["ip"])
+        h["network"] = network["name"] if network else None
+    return {"target": host, "ip": ip, "mode": payload.mode, "sent": count, **out}
 
 
 def _answer(work):

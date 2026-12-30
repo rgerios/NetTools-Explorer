@@ -764,7 +764,7 @@ class NotificationChannel(Base):
     kind: Mapped[str] = mapped_column(String(16))  # email | teams | slack | webhook
     secret: Mapped[str] = mapped_column(Text)  # encrypted JSON: to, or url and key
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    group: Mapped[str] = mapped_column("alert_group", String(16), default="all")  # all | traffic | security
+    group: Mapped[str] = mapped_column("alert_group", String(16), default="all")  # all | traffic | security | wifi
     min_severity: Mapped[str] = mapped_column(String(16), default="warning")
     include_details: Mapped[bool] = mapped_column(Boolean, default=False)  # addresses and names leave the network
     send_closed: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -978,3 +978,102 @@ class AiQuestion(Base):
     sent: Mapped[list] = mapped_column(JSON, default=list)  # [{title, text}], masked, exactly what went out
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class WifiController(Base):
+    __tablename__ = "wifi_controllers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    host: Mapped[str] = mapped_column(String(255))
+    port: Mapped[int] = mapped_column(Integer, default=8443)
+    username: Mapped[str] = mapped_column(String(120))
+    password: Mapped[str] = mapped_column(Text)  # encrypted
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    fingerprint: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # SHA-256 of the certificate
+    version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    read_only: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    clients_read: Mapped[bool] = mapped_column(Boolean, default=True)
+    # The login was refused: only a person makes it try again.
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_try_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_ok_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_sample_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+
+
+class WifiAp(Base):
+    __tablename__ = "wifi_aps"
+    __table_args__ = (UniqueConstraint("controller_id", "mac"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    controller_id: Mapped[int] = mapped_column(ForeignKey("wifi_controllers.id", ondelete="CASCADE"))
+    mac: Mapped[str] = mapped_column(String(12))  # digits only
+    name: Mapped[str] = mapped_column(String(120))
+    site: Mapped[str] = mapped_column(String(120))
+    model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    state: Mapped[str] = mapped_column(String(16))  # online | offline | updating | isolated | disabled | other
+    offline_since: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    uptime: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    clients: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    satisfaction: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cpu_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+    mem_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+    mesh: Mapped[bool] = mapped_column(Boolean, default=False)
+    parent_mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    radios: Mapped[list] = mapped_column(JSON, default=list)
+    # Where the switches saw it last. Kept when it goes down.
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), nullable=True)
+    switch_port: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+
+class WifiSample(Base):
+    """One radio at one moment."""
+
+    __tablename__ = "wifi_samples"
+    __table_args__ = (Index("ix_wifi_samples_ap", "ap_id", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ap_id: Mapped[int] = mapped_column(ForeignKey("wifi_aps.id", ondelete="CASCADE"))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    band: Mapped[str] = mapped_column(String(4))
+    clients: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    busy_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+    retries_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+
+
+class WifiClient(Base):
+    """Who is connected now. Replaced at each reading; no history is kept."""
+
+    __tablename__ = "wifi_clients"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ap_id: Mapped[int] = mapped_column(ForeignKey("wifi_aps.id", ondelete="CASCADE"), index=True)
+    mac: Mapped[str] = mapped_column(String(12), index=True)
+    name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    ssid: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    band: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    channel: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    signal: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # dBm
+    vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    satisfaction: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    uptime: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+
+
+class WifiSettings(Base):
+    """Single row (id=1)."""
+
+    __tablename__ = "wifi_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    interval_seconds: Mapped[int] = mapped_column(Integer, default=120)
+    offline_minutes: Mapped[int] = mapped_column(Integer, default=5)
+    offline_severity: Mapped[str] = mapped_column(String(16), default="warning")
+    busy_pct: Mapped[int] = mapped_column(Integer, default=70)
+    retries_pct: Mapped[int] = mapped_column(Integer, default=30)
+    max_clients: Mapped[int] = mapped_column(Integer, default=40)
+    weak_signal_dbm: Mapped[int] = mapped_column(Integer, default=-75)
+    weak_clients: Mapped[int] = mapped_column(Integer, default=3)

@@ -24,6 +24,7 @@ def db(monkeypatch):
     from app.flows import collector, names, rollup
     from app.notify import service as notify
     from app.syslog import server as syslog
+    from app.wifi import sync as wifi
 
     engine = create_engine(url)
     Base.metadata.drop_all(engine)
@@ -31,7 +32,7 @@ def db(monkeypatch):
     schema.prepare_database()
     schema.prepare_database()  # runs at every start
     make = sessionmaker(bind=engine, autoflush=False)
-    for module in (collector, rollup, anomaly, names, security, firewall, cloud, days, dependencies, notify, applog, reset_admin, syslog, ai):
+    for module in (collector, rollup, anomaly, names, security, firewall, cloud, days, dependencies, notify, applog, reset_admin, syslog, ai, wifi):
         monkeypatch.setattr(module, "SessionLocal", make)
     session = make()
     yield session

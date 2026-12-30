@@ -29,6 +29,9 @@ from app.models import (
     SwitchPort,
     User,
     Vlan,
+    WifiAp,
+    WifiClient,
+    WifiController,
 )
 
 
@@ -52,7 +55,7 @@ class Name(NamedTuple):
 
 _OPEN, _CLOSE = "\ue000", "\ue001"
 _MARK = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
-KINDS = ("SWITCH", "LOCAL", "CLIENTE", "HOST", "USUARIO", "NOMEVLAN", "NOME", "TERMO", "EMAIL", "URL", "REDE")
+KINDS = ("SWITCH", "LOCAL", "CLIENTE", "HOST", "USUARIO", "NOMEVLAN", "APWIFI", "REDEWIFI", "NOME", "TERMO", "EMAIL", "URL", "REDE")
 _TOKEN = re.compile(rf"\b(?:{'|'.join(KINDS)})-\d{{3,}}\b", re.IGNORECASE)
 
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://[^\s\"'<>]+", re.IGNORECASE)
@@ -111,7 +114,11 @@ def known_names(db: Session) -> list[Name]:
             yield from (v for (v,) in db.query(col).filter(col.isnot(None)).distinct())
 
     add("SWITCH", columns(Switch.name, Switch.hostname), True)
-    add("LOCAL", columns(Site.name), True)
+    add("LOCAL", columns(Site.name, WifiAp.site), True)
+    add("APWIFI", columns(WifiAp.name), True)
+    add("REDEWIFI", columns(WifiClient.ssid), True)
+    add("HOST", columns(WifiClient.name, WifiController.name, WifiController.host), True)
+    add("USUARIO", columns(WifiController.username))
     add("CLIENTE", columns(NotificationSettings.client_name), True)
     add("USUARIO", columns(User.username, Switch.username))
     add("HOST", columns(SwitchPort.connected_device_name, SwitchPort.uplink_remote_device, HostName.name, PingTarget.name, PingTarget.address, Firewall.name), True)
@@ -141,7 +148,7 @@ class Masker:
                 continue
             seen.add(folded)
             self._names.setdefault(words[0], []).append((folded, kind))
-            if kind in ("SWITCH", "LOCAL", "CLIENTE", "HOST"):
+            if kind in ("SWITCH", "LOCAL", "CLIENTE", "HOST", "APWIFI", "REDEWIFI"):
                 self._parts.update(p for p in _PIECE.findall(folded) if len(p) >= MIN_NAME and p not in QUESTION and not p.isdigit())
         for group in self._names.values():
             group.sort(key=lambda n: -len(n[0]))

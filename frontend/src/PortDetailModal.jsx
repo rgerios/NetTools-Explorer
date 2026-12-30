@@ -22,9 +22,9 @@ import { BTN, Segmented } from './ui';
 
 const API = '/api';
 const MODAL_TABS = [
-  { value: 'overview', label: 'Resumo & Física' },
-  { value: 'live', label: 'Ao vivo & Delta' },
-  { value: 'remediation', label: 'Remediação & Ações' },
+  { value: 'overview', label: 'Resumo' },
+  { value: 'live', label: 'Ao vivo' },
+  { value: 'remediation', label: 'Comandos' },
 ];
 
 function CopySnippet({ text }) {
@@ -114,6 +114,8 @@ export default function PortDetailModal({
   }, [countdown]);
 
   if (!sw || !port) return null;
+  // Only the demo server has these: the application never acts on a port.
+  const simulated = Boolean(sw.hardware);
 
   const fetchLive = async () => {
     setLiveLoading(true);
@@ -145,17 +147,18 @@ export default function PortDetailModal({
         } else {
           setCurrent(data);
         }
+        return true;
       } else {
         pushToast(await errorText(res, 'Falha ao ler contadores.'), 'error');
       }
+      return false;
     } finally {
       setSampling(false);
     }
   };
 
   const startAutoDelta = async () => {
-    await sampleCounters('baseline');
-    setCountdown(5);
+    if (await sampleCounters('baseline')) setCountdown(5);
   };
 
   const runTdr = async () => {
@@ -202,18 +205,22 @@ export default function PortDetailModal({
     }
   };
 
+  const diff = (key) => (current[key] == null || baseline[key] == null ? null : current[key] - baseline[key]);
   const delta =
     baseline && current
       ? {
-          in_packets: current.in_packets - baseline.in_packets,
-          out_packets: current.out_packets - baseline.out_packets,
-          crc_errors: current.crc_errors - baseline.crc_errors,
-          input_errors: current.input_errors - baseline.input_errors,
-          output_drops: current.output_drops - baseline.output_drops,
-          collisions: current.collisions - baseline.collisions,
+          in_packets: diff('in_packets'),
+          out_packets: diff('out_packets'),
+          crc_errors: diff('crc_errors'),
+          input_errors: diff('input_errors'),
+          output_drops: diff('output_drops'),
+          collisions: diff('collisions'),
         }
       : null;
 
+  const errorKeys = ['crc_errors', 'input_errors', 'output_drops', 'collisions'];
+  const readErrors = delta && errorKeys.some((k) => delta[k] != null);
+  const restarted = delta && Object.values(delta).some((v) => v < 0);
   const activeErrorsRising = delta && (delta.crc_errors > 0 || delta.input_errors > 0 || delta.collisions > 0 || delta.output_drops > 0);
 
   return (
@@ -345,7 +352,7 @@ export default function PortDetailModal({
             </div>
 
             {/* Cable Diagnostics (TDR) */}
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-700/60 space-y-3">
+            {simulated && (<div className="pt-3 border-t border-slate-100 dark:border-slate-700/60 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
@@ -400,7 +407,7 @@ export default function PortDetailModal({
                   )}
                 </div>
               )}
-            </div>
+            </div>)}
           </div>
         )}
 
@@ -415,7 +422,7 @@ export default function PortDetailModal({
                     <Activity className="w-4 h-4 text-emerald-600" /> Comparador de contadores (Delta T0 → T1)
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Compare duas leituras em tempo real para saber se erros CRC, drops ou colisões estão subindo agora ou são antigos.
+                    Lê o switch duas vezes para saber se os erros estão subindo agora ou são antigos. Cada leitura abre uma conexão e leva alguns segundos.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -434,7 +441,7 @@ export default function PortDetailModal({
 
               {baseline && !delta && (
                 <div className="text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 rounded-xl p-3 border border-slate-200 dark:border-slate-700">
-                  Baseline T0 capturado ({new Date(baseline.sampled_at).toLocaleTimeString('pt-BR')}): CRC <strong>{baseline.crc_errors}</strong>, Input Errors <strong>{baseline.input_errors}</strong>, Drops <strong>{baseline.output_drops}</strong>, Colisões <strong>{baseline.collisions}</strong>.
+                  Primeira leitura feita.
                   {countdown > 0 ? ` Aguardando ${countdown}s para capturar T1...` : ' Clique em "Nova leitura T1" para comparar.'}
                 </div>
               )}
@@ -450,8 +457,8 @@ export default function PortDetailModal({
                   >
                     {activeErrorsRising ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
                     {activeErrorsRising
-                      ? 'Erros / descartes ativos subindo neste momento! Recomenda-se teste TDR e revisão do enlace.'
-                      : 'Contadores de erro estáveis (+0 no intervalo). Eventuais erros acumulados no histórico são antigos.'}
+                      ? 'Erros ou descartes estão subindo agora. Confira cabo, conector e o outro lado do link.'
+                      : restarted ? 'Os contadores foram zerados entre as leituras. Meça de novo.' : readErrors ? 'Os contadores de erro lidos não subiram no intervalo. Os totais são de antes.' : 'Este modelo não informou contadores de erro.'}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                     {[
@@ -473,9 +480,9 @@ export default function PortDetailModal({
                               : 'text-slate-900 dark:text-slate-50'
                           }`}
                         >
-                          {diff >= 0 ? `+${diff.toLocaleString('pt-BR')}` : diff.toLocaleString('pt-BR')}
+                          {diff == null ? '–' : `${diff >= 0 ? '+' : ''}${diff.toLocaleString('pt-BR')}`}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono">Total: {total.toLocaleString('pt-BR')}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">Total: {total == null ? 'não informado' : total.toLocaleString('pt-BR')}</div>
                       </div>
                     ))}
                   </div>
@@ -501,7 +508,7 @@ export default function PortDetailModal({
                 </pre>
               ) : (
                 <p className="text-[11px] text-slate-400">
-                  Clique em “Buscar agora” para consultar ao vivo contadores, taxa de 5 min, PoE e diagnóstico óptico da porta.
+                  Clique em “Buscar agora” para consultar ao vivo tudo o que o switch informa da porta.
                 </p>
               )}
             </div>
@@ -512,11 +519,11 @@ export default function PortDetailModal({
         {activeTab === 'remediation' && (
           <div className="space-y-4">
             {/* Controlled Actions (Admin only with audit trail) */}
-            <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 p-4 space-y-3">
+            {simulated && (<div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 p-4 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="text-xs font-bold text-slate-900 dark:text-slate-50 flex items-center gap-1.5">
-                    <ShieldAlert className="w-4 h-4 text-amber-600" /> Ações controladas com auditoria
+                    <ShieldAlert className="w-4 h-4 text-amber-600" /> Ações simuladas (demonstração)
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
                     Restrito a administradores. Toda intervenção exige motivo e é gravada em Logs da aplicação.
@@ -579,7 +586,7 @@ export default function PortDetailModal({
                   Seu perfil é <strong>Analista (somente leitura)</strong>. Use os blocos de comandos prontos abaixo para encaminhar à equipe de redes ou executar via SSH.
                 </p>
               )}
-            </div>
+            </div>)}
 
             {/* Vendor-specific ready-to-copy CLI */}
             <div className="space-y-3">
@@ -594,6 +601,8 @@ export default function PortDetailModal({
                 )}
               </div>
 
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Para você copiar e executar no switch. A aplicação não envia nada. Confira a sintaxe na documentação do seu firmware.</p>
+              {remediation && !remediation.blocks.length && <p className="text-xs text-slate-500 dark:text-slate-400">Ainda não há comandos para este fabricante.</p>}
               {!remediation ? (
                 <div className="text-xs text-slate-400 py-4 text-center">Carregando comandos do fabricante...</div>
               ) : (

@@ -16,7 +16,9 @@ from app.analytics.environment import build_environment_overview
 from app.analytics.flows import Scope, build_flow_overview
 from app.capacity.links import links_usage
 from app.detection.anomaly import alert_out
-from app.models import Alert, InterfaceTraffic, MacEntry, SflowInterface, StpVlanInstance, Switch, SwitchConfigSnapshot, SwitchPort, SyslogMessage, Vlan
+from app.models import Alert, InterfaceTraffic, MacEntry, SflowInterface, StpVlanInstance, Switch, SwitchConfigSnapshot, SwitchPort, SyslogMessage, Vlan, WifiAp, WifiClient, WifiController
+from app.wifi.health import get_settings as wifi_settings
+from app.wifi.health import is_fresh, problems
 
 MAX_FINDINGS = 30
 
@@ -49,6 +51,10 @@ class _Alerts(_Days):
 
 class _Switch(BaseModel):
     switch: str = Field(max_length=200, description="Nome do switch, como apareceu nos dados ou na pergunta")
+
+
+class _Wifi(BaseModel):
+    ap: Optional[str] = Field(default=None, max_length=200, description="Nome do AP, como apareceu nos dados ou na pergunta. Vazio = todos")
 
 
 def _mbps(value: Optional[float]) -> Optional[float]:
@@ -209,6 +215,46 @@ def _switch_detail(db: Session, p: _Switch) -> dict:
     }
 
 
+def _find_ap(db: Session, text: Optional[str]) -> Optional[WifiAp]:
+    if not text:
+        return None
+    found = db.query(WifiAp).filter(or_(WifiAp.name.icontains(text, autoescape=True), WifiAp.ip == text)).order_by(WifiAp.name).all()
+    exact = [a for a in found if text.lower() in (a.name.lower(), a.ip)]
+    if len(exact or found) == 1:
+        return (exact or found)[0]
+    if not found:
+        raise QueryError("Nenhum AP com esse nome. Use wifi sem o campo ap para ver os nomes.")
+    raise QueryError("Mais de um AP com esse nome: " + ", ".join(a.name for a in found[:10]))
+
+
+def _wifi(db: Session, p: _Wifi) -> dict:
+    s, now, one = wifi_settings(db), datetime.utcnow(), _find_ap(db, p.ap)
+    fresh = {c.id: is_fresh(c, s, now) for c in db.query(WifiController)}
+    switches, wrong = dict(db.query(Switch.id, Switch.name)), problems(db, now)
+    aps = [one] if one else db.query(WifiAp).order_by(WifiAp.name).all()
+    states = {a.id: a.state if fresh[a.controller_id] else "desconhecido" for a in aps}
+    worst = sorted(aps, key=lambda a: (states[a.id] == "online", -len(wrong.get(a.id, [])), -(a.clients or 0), a.name))
+    ids, c = [a.id for a in aps if fresh[a.controller_id]], WifiClient
+    people = db.query(c.name, c.mac, c.ssid, c.band, c.signal, WifiAp.name).join(WifiAp).filter(c.ap_id.in_(ids))
+    networks = db.query(c.ssid, func.count(c.id)).filter(c.ap_id.in_(ids)).group_by(c.ssid).order_by(func.count(c.id).desc()).limit(20)
+    return {
+        "observacao": "Situação de agora, como o controlador UniFi informa. Problemas usam a média da última hora.",
+        "controladores_sem_resposta": sum(not ok for ok in fresh.values()), "aps_total": len(aps), "aps_por_estado": {k: list(states.values()).count(k) for k in sorted(set(states.values()))},
+        "limites": {"canal_ocupado_pct": s.busy_pct, "retransmissoes_pct": s.retries_pct, "clientes_por_ap": s.max_clients, "sinal_fraco_dbm": s.weak_signal_dbm},
+        "aps": [
+            {
+                "ap": a.name, "estado": states[a.id], "fora_desde_utc": f"{a.offline_since:%Y-%m-%d %H:%M}" if a.offline_since else None, "local": a.site, "modelo": a.model,
+                "clientes": a.clients, "ligado_a": switches.get(a.switch_id), "porta": a.switch_port, "sem_cabo": a.mesh,
+                "radios": [{"ghz": r["band"], "canal": r["channel"], "largura_mhz": r["width"], "clientes": r["clients"], "canal_ocupado_pct": r["busy_pct"], "retransmissoes_pct": r["retries_pct"]} for r in a.radios],
+                "problemas": [x.text for x in wrong.get(a.id, [])],
+            }
+            for a in worst[:30]
+        ],
+        "clientes_com_pior_sinal": [{"cliente": name or ":".join(mac[i: i + 2] for i in range(0, 12, 2)), "rede": ssid, "ghz": band, "sinal_dbm": signal, "ap": ap} for name, mac, ssid, band, signal, ap in people.filter(c.signal.isnot(None)).order_by(c.signal).limit(20)],
+        "clientes_por_rede": [{"rede": ssid, "clientes": n} for ssid, n in networks],
+    }
+
+
 class Query(NamedTuple):
     title: str  # shown to the person
     description: str
@@ -224,6 +270,7 @@ QUERIES: dict[str, Query] = {
     "trafego": Query("Tráfego", "Quem mais envia e recebe dados, quais aplicações e quais conversas consomem a rede ou um switch.", _HoursSwitch, _traffic),
     "alertas": Query("Alertas", "Alertas de tráfego fora do normal e indícios de ataque, com a hipótese da aplicação.", _Alerts, _alerts),
     "detalhes_do_switch": Query("Detalhes do switch", "Um switch: modelo, portas, uplinks e vizinhos, VLANs, spanning-tree e dias em que a configuração mudou.", _Switch, _switch_detail),
+    "wifi": Query("Wi-Fi", "APs UniFi: quais estão fora do ar, em que switch e porta, canais, ocupação, retransmissões, clientes por rede e clientes com sinal fraco.", _Wifi, _wifi),
 }
 
 

@@ -16,6 +16,7 @@ from app.detection.baseline import get_settings, learning_status
 from app.detection.security import RULES, security_rules
 from app.firewall.correlate import firewall_view
 from app.models import AdminPair, Alert, CalendarException, SecurityException, Switch, User
+from app.wifi import ALERT_KINDS as WIFI_KINDS
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
@@ -81,14 +82,14 @@ def _learn_again(db: Session) -> None:
 @router.get("")
 def list_alerts(
     status: Literal["open", "closed"] = "open",
-    group: Optional[Literal["traffic", "security"]] = None,
+    group: Optional[Literal["traffic", "security", "wifi"]] = None,
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
     q = db.query(Alert).filter(or_(Alert.links.any(), Alert.kind != "traffic"))
     if group:
-        q = q.filter(Alert.kind == "traffic" if group == "traffic" else Alert.kind != "traffic")
+        q = q.filter({"traffic": Alert.kind == "traffic", "wifi": Alert.kind.in_(WIFI_KINDS), "security": Alert.kind.notin_(["traffic", *WIFI_KINDS])}[group])
     is_open = Alert.ended_at.is_(None)
     rows = q.filter(is_open if status == "open" else ~is_open).order_by(Alert.started_at.desc()).limit(limit)
     switches = _switches(db)

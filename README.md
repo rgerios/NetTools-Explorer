@@ -32,7 +32,8 @@ Roda no seu servidor, só observa e nunca altera um equipamento.
 | Isso é um ataque ou só um backup? | [Alertas](docs/telas.md#alertas) |
 | O que para se eu desligar este servidor? | [Dependências](docs/telas.md#dependências) |
 | Quando vou precisar de um link maior? | [Capacidade](docs/telas.md#capacidade) |
-| Em que porta está este equipamento? | [Busca de MAC](docs/telas.md#busca-de-mac) |
+| Que AP caiu, e em que porta ele está? | [Wi-Fi](docs/telas.md#wi-fi) |
+| Em que porta está este equipamento? | [Rastrear IP / MAC](docs/telas.md#rastrear-ip--mac) |
 | O que mudou na configuração do switch? | [Switches](docs/telas.md#switches) |
 | Esta porta está aberta? De quem é este IP? | [Ferramentas](docs/telas.md#ferramentas) |
 
@@ -93,6 +94,11 @@ Use Claude, Gemini, GPT ou OpenRouter com a sua chave. Nomes, IPs e MACs são tr
 
 <img src="docs/images/perguntar-ia.webp" alt="Pergunta à IA, com a resposta e o texto mascarado que foi enviado" width="100%">
 
+### Wi-Fi UniFi junto com os switches
+Estado dos APs, canais, clientes e a porta do switch de cada um. Quando um AP cai, o alerta já mostra o que se sabe da porta.
+
+<img src="docs/images/wifi.webp" alt="APs com estado, switch e porta, clientes e ocupação dos canais" width="100%">
+
 ### Ferramentas do dia a dia
 Teste de portas e ping em vários destinos, certificado TLS, consulta DNS e dono de um IP, sempre a partir do servidor.
 
@@ -149,7 +155,7 @@ O banco e a API direta só atendem o próprio servidor.
 | Dell OS10 | ✅ | a confirmar em switch real | ✅ |
 | Extreme EXOS, Juniper Junos | experimental | experimental | se o modelo tiver |
 
-"Experimental": o cadastro existe, mas a coleta ainda usa os comandos do Cisco, então os dados podem vir incompletos. Dos firewalls, são lidos os logs de **FortiGate** e **SonicWall**.
+"Experimental": o cadastro existe, mas a coleta ainda usa os comandos do Cisco, então os dados podem vir incompletos. Dos firewalls, são lidos os logs de **FortiGate** e **SonicWall**. Os APs vêm do controlador **UniFi Network**.
 
 ## Como funciona
 

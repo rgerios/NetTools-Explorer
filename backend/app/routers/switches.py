@@ -22,6 +22,7 @@ from app.models import (
     SwitchPort,
     User,
     Vlan,
+    WifiAp,
 )
 from app.demo_data import seed_demo
 from app.schemas import (
@@ -163,6 +164,12 @@ def switches_topology(
             "device_ip": p.connected_device_ip,
         })
 
+    for ap in db.query(WifiAp).filter(WifiAp.switch_id.isnot(None)).order_by(WifiAp.switch_port):
+        here = devices_by_switch.setdefault(ap.switch_id, [])
+        # The access point says more than the neighbor announced on its port.
+        here[:] = [d for d in here if d["port_name"] != ap.switch_port or d["device_type"] == "ap"]
+        here.append({"port_name": ap.switch_port, "device_type": "ap", "device_name": ap.name, "device_ip": ap.ip})
+
     nodes = [
         {
             "id": sw.id,
@@ -191,34 +198,6 @@ def switches_topology(
         for p in uplink_ports
     ]
     return {"nodes": nodes, "edges": edges}
-
-
-@router.get("/macs/search")
-def search_macs(
-    q: str = Query(..., min_length=2),
-    db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
-):
-    results = (
-        db.query(MacEntry, Switch.name, Switch.ip_address)
-        .join(Switch, MacEntry.switch_id == Switch.id)
-        .filter(MacEntry.mac_address.ilike(f"%{q}%"))
-        .limit(100)
-        .all()
-    )
-    return [
-        {
-            "switch_id": entry.switch_id,
-            "switch_name": sw_name,
-            "switch_ip": sw_ip,
-            "mac_address": entry.mac_address,
-            "vlan_id": entry.vlan_id,
-            "port_name": entry.port_name,
-            "entry_type": entry.entry_type,
-            "last_seen": entry.last_seen,
-        }
-        for entry, sw_name, sw_ip in results
-    ]
 
 
 @router.get("/insights")

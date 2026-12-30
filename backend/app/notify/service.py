@@ -15,6 +15,7 @@ from app.detection.baseline import get_settings as detection_settings
 from app.models import Alert, NotificationChannel, NotificationEvent, NotificationSettings, NotificationSilence, Switch
 from app.notify.channels import Message, SendError, send
 from app.reports.pdf import month_pdf
+from app.wifi import ALERT_KINDS as WIFI_KINDS
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,8 @@ def previous_month(day: date) -> str:
 
 
 def _switch_ids(alert: Alert, switches: dict[str, Switch]) -> set[int]:
-    return {switches[k.interface.agent_ip].id for k in alert.links if k.interface.agent_ip in switches}
+    ids = {switches[k.interface.agent_ip].id for k in alert.links if k.interface.agent_ip in switches}
+    return ids | {alert.evidence["switch_id"]} if alert.evidence.get("switch_id") else ids
 
 
 def _silenced(alert: Alert, silences: list[NotificationSilence], switches: dict[str, Switch]) -> bool:
@@ -61,7 +63,8 @@ def _silenced(alert: Alert, silences: list[NotificationSilence], switches: dict[
 def _wants(channel: NotificationChannel, alert: Alert) -> bool:
     if channel.min_severity == "critical" and alert.severity != "critical":
         return False
-    return channel.group == "all" or (alert.kind == "traffic") == (channel.group == "traffic")
+    subject = "traffic" if alert.kind == "traffic" else "wifi" if alert.kind in WIFI_KINDS else "security"
+    return channel.group in ("all", subject)
 
 
 def collect(db: Session, now: datetime) -> None:

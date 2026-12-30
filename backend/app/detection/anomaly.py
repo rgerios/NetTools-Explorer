@@ -22,6 +22,7 @@ from app.models import (
     SflowInterface,
     Switch,
 )
+from app.wifi import ALERT_KINDS as WIFI_KINDS
 
 # After downtime only the recent past is worth evaluating.
 MAX_CATCH_UP = timedelta(hours=1)
@@ -242,7 +243,7 @@ def alert_out(alert: Alert, switches: dict[str, Any], detail: bool = False) -> d
     out = {
         "id": alert.id,
         "kind": alert.kind,
-        "title": RULES[alert.kind].title if alert.kind in RULES else None,
+        "title": RULES[alert.kind].title if alert.kind in RULES else WIFI_KINDS.get(alert.kind),
         "subject": alert.subject,
         "subject_name": alert.evidence.get("subject_name"),
         "severity": alert.severity,
@@ -262,6 +263,19 @@ def alert_findings(db: Session) -> list[dict[str, Any]]:
     out = []
     # Traffic already accepted as normal is not a problem to act on.
     for a in db.query(Alert).filter(Alert.ended_at.is_(None), or_(Alert.verdict.is_(None), Alert.verdict != "expected")).order_by(Alert.started_at):
+        if a.kind in WIFI_KINDS:
+            out.append(
+                {
+                    "severity": a.severity,
+                    "category": "wifi-ap",
+                    "title": f"{WIFI_KINDS[a.kind]}: {a.evidence.get('subject_name') or a.subject}",
+                    "detail": a.hypothesis,
+                    "action": a.evidence.get("action", ""),
+                    "switch_id": None,
+                    "tab": "wifi",
+                }
+            )
+            continue
         if a.kind != "traffic":
             host = a.evidence.get("subject_name")
             out.append(
