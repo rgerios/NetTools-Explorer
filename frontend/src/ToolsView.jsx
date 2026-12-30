@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Globe, PlugZap, Search, Wrench } from 'lucide-react';
 import PortTester from './PortTester';
+import TraceroutePanel from './TraceroutePanel';
 import { formatNumber } from './charts';
 import { BTN, PageHeader, Panel, Segmented } from './ui';
 
 const MUTED = 'text-slate-500 dark:text-slate-400';
 const INPUT = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs disabled:opacity-60';
-const TABS = [{ value: 'ports', label: 'Portas e ping' }, { value: 'dns', label: 'DNS' }, { value: 'whois', label: 'IP e WHOIS' }];
+const TABS = [
+  { value: 'ports', label: 'Portas e ping' },
+  { value: 'traceroute', label: 'Traceroute / MTR' },
+  { value: 'dns', label: 'DNS' },
+  { value: 'whois', label: 'IP e WHOIS' },
+];
 const TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SOA', 'SRV', 'CAA'];
 const SERVERS = [['cloudflare', 'Cloudflare (1.1.1.1)'], ['google', 'Google (8.8.8.8)'], ['quad9', 'Quad9 (9.9.9.9)']];
 const DNS_STATUS = { NOERROR: 'Respondeu', NXDOMAIN: 'O nome não existe', SERVFAIL: 'O servidor falhou ao resolver', REFUSED: 'O servidor recusou a consulta' };
@@ -197,11 +203,12 @@ export default function ToolsView({ authFetch, isAdmin }) {
   const change = (key) => (e) => request('/settings', { method: 'PUT', body: { ...settings, [key]: e.target.checked } }).then((d) => { setSettings(d); setError(''); }).catch((err) => setError(err.message));
   return (
     <div className="space-y-5 animate-view">
-      <PageHeader icon={Wrench} title="Ferramentas" subtitle="Testes sob demanda de portas, ping, DNS e dono de IP">
+      <PageHeader icon={Wrench} title="Ferramentas" subtitle="Testes sob demanda de portas, ping, traceroute/MTR, DNS e dono de IP">
         <Segmented options={TABS} value={tab} onChange={setTab} />
       </PageHeader>
       <Failure text={error} />
       {settings && tab === 'ports' && <PortTester authFetch={authFetch} isAdmin={isAdmin} allowed={isAdmin || settings.analysts_can_test} hosts={hosts} onHosts={setHosts} />}
+      {settings && tab === 'traceroute' && <TraceroutePanel request={request} allowed={isAdmin || settings.analysts_can_test} />}
       {settings && tab === 'dns' && <Dns request={request} external={settings.external_lookups} />}
       {settings && tab === 'whois' && <Whois request={request} external={settings.external_lookups} onTest={(ip) => { setHosts(ip); setTab('ports'); }} />}
       {settings && isAdmin && (

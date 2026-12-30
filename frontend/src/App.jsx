@@ -5,14 +5,18 @@ import {
   AlertTriangle,
   Bell,
   Building2,
+  Cable,
   CheckCircle2,
   Clock,
+  Cpu,
   Crown,
   Stethoscope,
   Wrench,
   GitBranch,
   History,
   KeyRound,
+  Layers,
+  Link2,
   Lock,
   LogOut,
   LayoutDashboard,
@@ -20,9 +24,7 @@ import {
   CalendarClock,
   Map,
   MapPin,
-  Monitor,
   Network,
-  Phone,
   Plus,
   RefreshCw,
   ScrollText,
@@ -46,6 +48,7 @@ import {
   Wifi,
   X,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import AlertsView from './AlertsView';
 import AskView from './AskView';
@@ -65,8 +68,11 @@ import { CommandPalette, LoginBackdrop, ThemeButton, TopBar } from './Shell';
 import AppLogsView from './AppLogsView';
 import MacsView from './MacsView';
 import ManualTopologyView from './ManualTopologyView';
+import NetworkAuditView from './NetworkAuditView';
 import PasswordDialog from './PasswordDialog';
+import PortDetailModal from './PortDetailModal';
 import StatusView from './StatusView';
+import { SwitchHardwareTab, SwitchLacpTab } from './SwitchHardwarePanels';
 import SyslogsView from './SyslogsView';
 import TopologyView from './TopologyView';
 import UsersView from './UsersView';
@@ -176,9 +182,6 @@ export default function App() {
   const [syslogSeverity, setSyslogSeverity] = useState('');
 
   const [selectedPort, setSelectedPort] = useState(null);
-  const [portLiveDetail, setPortLiveDetail] = useState(null);
-  const [portLiveDetailLoading, setPortLiveDetailLoading] = useState(false);
-  const [portLiveDetailError, setPortLiveDetailError] = useState('');
 
   // Config versioning state
   const [configHistory, setConfigHistory] = useState([]);
@@ -306,37 +309,26 @@ export default function App() {
 
   const fetchSwitchDetail = async (id) => {
     const res = await authFetch(`${API}/switches/${id}`);
-    if (res.ok) setSelectedSwitch(await res.json());
+    if (!res.ok) return null;
+    const data = await res.json();
+    setSelectedSwitch(data);
+    return data;
   };
 
   const openPortDetail = (port) => {
     setSelectedPort(port);
-    setPortLiveDetail(null);
-    setPortLiveDetailError('');
   };
 
   const closePortDetail = () => {
     setSelectedPort(null);
-    setPortLiveDetail(null);
-    setPortLiveDetailError('');
   };
 
-  const fetchPortLiveDetail = async () => {
-    if (!selectedSwitch || !selectedPort) return;
-    setPortLiveDetailLoading(true);
-    setPortLiveDetailError('');
-    try {
-      const res = await authFetch(`${API}/switches/${selectedSwitch.id}/ports/${selectedPort.id}/live-detail`);
-      if (res.ok) {
-        const data = await res.json();
-        setPortLiveDetail(data.raw_output);
-      } else {
-        setPortLiveDetailError(await errorText(res, 'Falha ao buscar detalhes ao vivo da porta.'));
-      }
-    } catch {
-      setPortLiveDetailError('Falha ao buscar detalhes ao vivo da porta.');
-    } finally {
-      setPortLiveDetailLoading(false);
+  const handlePortUpdated = async (updatedPort) => {
+    if (selectedSwitch) {
+      const fresh = await fetchSwitchDetail(selectedSwitch.id);
+      const found = fresh?.ports?.find((p) => p.id === updatedPort.id) || updatedPort;
+      setSelectedPort(found);
+      fetchOverview(true);
     }
   };
 
@@ -365,16 +357,25 @@ export default function App() {
     }
   };
 
-  const openSwitch = async (id) => {
+  const openSwitch = async (id, detailTab = 'ports') => {
     setSelectedSiteId('all');
-    setSwitchDetailTab('ports');
+    setSwitchDetailTab(detailTab);
     setTab('switches');
-    await fetchSwitchDetail(id);
+    return fetchSwitchDetail(id);
+  };
+
+  const openSwitchPort = async (switchId, portId) => {
+    const sw = await openSwitch(switchId, 'ports');
+    if (sw && portId) {
+      const found = sw.ports?.find((p) => p.id === portId);
+      if (found) openPortDetail(found);
+    }
   };
 
   const openFinding = (finding) => {
     if (finding.tab === 'switches' && finding.switch_id) {
-      openSwitch(finding.switch_id);
+      if (finding.port_id) openSwitchPort(finding.switch_id, finding.port_id);
+      else openSwitch(finding.switch_id);
       return;
     }
     if (finding.tab === 'diagnostics') setDiagnosticsTab(finding.category === 'ping-target' ? 'ping' : 'checks');
@@ -812,9 +813,10 @@ export default function App() {
       title: 'Inventário',
       items: [
         { id: 'switches', label: 'Switches', icon: Server },
+        { id: 'vlans-configs', label: 'VLANs & Configs', icon: Layers },
+        { id: 'macs', label: 'Rastrear IP / MAC', icon: Search },
         { id: 'topology', label: 'Topologia', icon: GitBranch },
         { id: 'manual-topology', label: 'Topologia manual', icon: Map },
-        { id: 'macs', label: 'Busca de MAC', icon: Search },
       ],
     },
     {
@@ -1102,7 +1104,7 @@ export default function App() {
                         </p>
                       </div>
                       <div className="flex gap-1.5 flex-wrap">
-                        {['ports', 'vlans', 'macs', 'stp', 'config'].map((t) => (
+                        {['ports', 'hardware', 'lacp', 'vlans', 'macs', 'stp', 'config'].map((t) => (
                           <button
                             key={t}
                             onClick={() => setSwitchDetailTab(t)}
@@ -1110,21 +1112,31 @@ export default function App() {
                               switchDetailTab === t ? 'pill-active text-white' : 'bg-slate-50 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                             }`}
                           >
+                            {t === 'hardware' && <Cpu className="w-3 h-3" />}
+                            {t === 'lacp' && <Link2 className="w-3 h-3" />}
                             {t === 'config' && <History className="w-3 h-3" />}
                             {t === 'stp' && <GitBranch className="w-3 h-3" />}
                             {t === 'ports'
                               ? `Portas (${selectedSwitch.ports?.length || 0})`
+                              : t === 'hardware'
+                              ? 'Hardware & PoE'
+                              : t === 'lacp'
+                              ? `LACP / LAG (${selectedSwitch.port_channels?.length || 0})`
                               : t === 'vlans'
                               ? `VLANs (${selectedSwitch.vlans?.length || 0})`
                               : t === 'macs'
                               ? `MACs (${selectedSwitch.mac_entries?.length || 0})`
                               : t === 'stp'
                               ? `Spanning-Tree (${selectedSwitch.stp_instances?.length || 0})`
-                              : 'Versionamento de Config'}
+                              : 'Configurações'}
                           </button>
                         ))}
                       </div>
                     </div>
+
+                    {switchDetailTab === 'hardware' && <SwitchHardwareTab sw={selectedSwitch} onOpenPort={openPortDetail} />}
+
+                    {switchDetailTab === 'lacp' && <SwitchLacpTab sw={selectedSwitch} />}
 
                     {switchDetailTab === 'ports' && (
                       <div className="space-y-4">
@@ -1136,7 +1148,7 @@ export default function App() {
                                 Painel Frontal • {selectedSwitch.model || selectedSwitch.vendor}
                               </div>
                               <div className="text-xs text-slate-300">
-                                Verde: Conectada • Ciano: Uplink • Cinza: Desconectada
+                                Verde: Conectada • Ciano: Uplink • Vermelho: err-disabled • Cinza: Desconectada
                               </div>
                             </div>
                             {selectedSwitch.image_url && (
@@ -1152,16 +1164,18 @@ export default function App() {
                               <div
                                 key={p.id}
                                 onClick={() => openPortDetail(p)}
-                                title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.is_uplink ? ' | UPLINK' : ''}`}
+                                title={`${p.name} | ${p.status.toUpperCase()} | ${p.description || 'Sem descrição'}${p.poe?.watts ? ` | PoE ${p.poe.watts}W` : ''}${p.is_uplink ? ' | UPLINK' : ''}`}
                                 className={`h-8 rounded-md border flex flex-col items-center justify-center text-[10px] font-mono transition transform hover:scale-105 cursor-pointer ${
-                                  p.is_uplink && p.status === 'up'
+                                  p.status === 'err-disabled'
+                                    ? 'bg-rose-500/35 border-rose-400 text-rose-100'
+                                    : p.is_uplink && p.status === 'up'
                                     ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200'
                                     : p.status === 'up'
                                     ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
                                     : 'bg-slate-800/80 border-slate-700 text-slate-500 dark:text-slate-400'
                                 }`}
                               >
-                                <span className={`w-1.5 h-1.5 rounded-full mb-0.5 ${p.is_uplink ? 'bg-cyan-300' : p.status === 'up' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                                <span className={`w-1.5 h-1.5 rounded-full mb-0.5 ${p.status === 'err-disabled' ? 'bg-rose-400' : p.is_uplink ? 'bg-cyan-300' : p.status === 'up' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
                                 {idx + 1}
                               </div>
                             ))}
@@ -1176,6 +1190,7 @@ export default function App() {
                                 <th className="py-2 pr-3 font-semibold">Descrição</th>
                                 <th className="py-2 pr-3 font-semibold">Status</th>
                                 <th className="py-2 pr-3 font-semibold">Tipo / VLAN</th>
+                                <th className="py-2 pr-3 font-semibold">PoE / SFP</th>
                                 <th className="py-2 font-semibold">Uplink / Vizinho</th>
                               </tr>
                             </thead>
@@ -1189,11 +1204,38 @@ export default function App() {
                                   <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-50">{p.name}</td>
                                   <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">{p.description || '-'}</td>
                                   <td className="py-2 pr-3">
-                                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${p.status === 'up' ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'}`}>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                        p.status === 'up'
+                                          ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700'
+                                          : p.status === 'err-disabled'
+                                          ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                                          : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
                                       {p.status}
                                     </span>
                                   </td>
                                   <td className="py-2 pr-3">{p.port_type === 'trunk' ? 'Trunk' : `VLAN ${p.native_vlan || '-'}`}</td>
+                                  <td className="py-2 pr-3">
+                                    {p.sfp?.present ? (
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
+                                          p.sfp.status === 'warn'
+                                            ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                                            : 'bg-cyan-50 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                                        }`}
+                                      >
+                                        <Cable className="w-3 h-3" /> {p.sfp.rx_dbm} dBm
+                                      </span>
+                                    ) : p.poe?.watts > 0 ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                        <Zap className="w-3 h-3" /> {p.poe.watts}W
+                                      </span>
+                                    ) : (
+                                      '-'
+                                    )}
+                                  </td>
                                   <td className="py-2">
                                     {p.is_uplink ? (
                                       <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full font-medium">
@@ -1485,11 +1527,20 @@ export default function App() {
           </div>
         )}
 
+        {tab === 'vlans-configs' && (
+          <NetworkAuditView
+            authFetch={authFetch}
+            switches={switches}
+            onOpenSwitch={openSwitch}
+            pushToast={pushToast}
+          />
+        )}
+
         {tab === 'topology' && <TopologyView topology={topology} switches={overview?.switches || []} onOpenSwitch={openSwitch} />}
 
         {tab === 'manual-topology' && <ManualTopologyView authFetch={authFetch} isAdmin={isAdmin} switches={switches} pushToast={pushToast} />}
 
-        {tab === 'macs' && <MacsView authFetch={authFetch} pushToast={pushToast} />}
+        {tab === 'macs' && <MacsView authFetch={authFetch} pushToast={pushToast} onOpenPort={openSwitchPort} />}
 
         {tab === 'syslogs' && <SyslogsView authFetch={authFetch} isAdmin={isAdmin} pushToast={pushToast} severity={syslogSeverity} onSeverity={setSyslogSeverity} />}
 
@@ -1640,128 +1691,16 @@ export default function App() {
       )}
 
       {/* Modal: Port Details */}
-      {selectedPort && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50" onClick={closePortDetail}>
-          <div
-            className="nt-card bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4 shadow-xl animate-view"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">Detalhes da Porta</div>
-                <h3 className="text-lg font-bold font-mono text-slate-900 dark:text-slate-50">{selectedPort.name}</h3>
-              </div>
-              <button onClick={closePortDetail} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                  selectedPort.status === 'up'
-                    ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700'
-                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {selectedPort.status}
-              </span>
-              {selectedPort.is_uplink && (
-                <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full text-[11px] font-medium">
-                  <Wifi className="w-3 h-3" />
-                  Uplink
-                </span>
-              )}
-            </div>
-
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-              <div>
-                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Descrição</dt>
-                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.description || '-'}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Tipo</dt>
-                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">
-                  {selectedPort.port_type === 'trunk' ? 'Trunk' : selectedPort.port_type === 'routed' ? 'Roteada' : 'Access'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">VLAN Nativa</dt>
-                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.native_vlan ?? '-'}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">VLANs Permitidas</dt>
-                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.allowed_vlans || '-'}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Velocidade</dt>
-                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.speed || '-'}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-400 dark:text-slate-500 uppercase text-[10px] font-semibold">Duplex</dt>
-                <dd className="text-slate-800 dark:text-slate-100 mt-0.5">{selectedPort.duplex || '-'}</dd>
-              </div>
-            </dl>
-
-            {selectedPort.is_uplink && (
-              <div className="p-3 rounded-xl bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-100 dark:border-cyan-500/20 text-xs space-y-1">
-                <div className="font-semibold text-cyan-800 dark:text-cyan-300">Uplink / Vizinho (CDP/LLDP)</div>
-                <div className="text-cyan-700 dark:text-cyan-300/90">
-                  Dispositivo: {selectedPort.uplink_remote_device || '-'}
-                </div>
-                <div className="text-cyan-700 dark:text-cyan-300/90">
-                  Porta remota: {selectedPort.uplink_remote_port || '-'}
-                </div>
-              </div>
-            )}
-
-            {selectedPort.connected_device_type && (
-              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 text-xs space-y-1">
-                <div className="font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                  {selectedPort.connected_device_type === 'phone' ? <Phone className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
-                  Dispositivo Conectado
-                </div>
-                <div className="text-emerald-700 dark:text-emerald-300/90">
-                  Nome: {selectedPort.connected_device_name || '-'}
-                </div>
-                <div className="text-emerald-700 dark:text-emerald-300/90">
-                  IP: {selectedPort.connected_device_ip || '-'}
-                </div>
-              </div>
-            )}
-
-            <div className="pt-1 border-t border-slate-100 dark:border-slate-700/60">
-              <div className="flex items-center justify-between gap-3 pt-3">
-                <div className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500 font-semibold">
-                  Detalhes Completos (ao vivo, via SSH/Telnet)
-                </div>
-                <button onClick={fetchPortLiveDetail} disabled={portLiveDetailLoading} className={BTN.secondary}>
-                  <RefreshCw className={`w-3.5 h-3.5 ${portLiveDetailLoading ? 'animate-spin' : ''}`} />
-                  {portLiveDetailLoading ? 'Buscando...' : 'Buscar agora'}
-                </button>
-              </div>
-              {portLiveDetailError && (
-                <p className="text-xs text-rose-600 mt-2">{portLiveDetailError}</p>
-              )}
-              {portLiveDetail && (
-                <pre className="mt-3 bg-slate-900 text-emerald-200 text-[11px] leading-relaxed rounded-xl p-3.5 overflow-x-auto whitespace-pre-wrap max-h-80 overflow-y-auto font-mono">
-                  {portLiveDetail}
-                </pre>
-              )}
-              {!portLiveDetail && !portLiveDetailError && !portLiveDetailLoading && (
-                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2">
-                  Busca ao vivo o equivalente a <code className="bg-slate-100 dark:bg-slate-700 px-1 rounded">show interface {selectedPort.name}</code>, com contadores, erros, MTU, taxa de utilização e demais estatísticas do fabricante.
-                </p>
-              )}
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button onClick={closePortDetail} className={BTN.ghost}>
-                Fechar
-              </button>
-            </div>
-          </div>
-        </div>
+      {selectedPort && selectedSwitch && (
+        <PortDetailModal
+          sw={selectedSwitch}
+          port={selectedPort}
+          isAdmin={isAdmin}
+          authFetch={authFetch}
+          pushToast={pushToast}
+          onClose={closePortDetail}
+          onPortUpdated={handlePortUpdated}
+        />
       )}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />

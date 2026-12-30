@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertOctagon, AlertTriangle, CheckCircle2, ChevronDown, CircleHelp, Info, Pencil, Stethoscope, Trash2 } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, Check as CheckIcon, CheckCircle2, ChevronDown, CircleHelp, Copy, Info, Pencil, Stethoscope, Terminal, Trash2 } from 'lucide-react';
 import PingTable, { PingWarning } from './PingPanel';
 import Stp from './StpPanels';
 import { BTN, CARD, PageHeader, Panel, Segmented, StatPill } from './ui';
@@ -26,6 +26,45 @@ const LIMITS = [
   ['port_min_events', 'Mínimo de erros ou descartes', 1, 1000000, 'Menos que isso é ignorado'],
 ];
 
+function FindingCli({ cli }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  if (!cli?.commands) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(cli.commands);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+  return (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400"
+      >
+        <Terminal className="w-3 h-3" />
+        {open ? 'Ocultar comandos CLI' : `Ver comandos prontos (${cli.vendor_label})`}
+      </button>
+      {open && (
+        <div className="mt-1.5 rounded-xl border border-slate-800 bg-slate-950 overflow-hidden">
+          <div className="px-3 py-1.5 bg-slate-900 flex items-center justify-between text-[10px] text-slate-300">
+            <span>{cli.vendor_label}</span>
+            <button type="button" onClick={copy} className="inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200 font-semibold">
+              {copied ? <CheckIcon className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              {copied ? 'Copiado' : 'Copiar'}
+            </button>
+          </div>
+          <pre className="p-2.5 text-[11px] font-mono text-emerald-200 overflow-x-auto whitespace-pre">{cli.commands}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Check({ check, onOpen }) {
   const [Icon, color, label] = STATUS[check.status];
   const [open, setOpen] = useState(check.status === 'critical' || check.status === 'warning');
@@ -47,7 +86,10 @@ function Check({ check, onOpen }) {
               <span className="block font-semibold text-slate-800 dark:text-slate-100">{f.title}</span>
               <span className="block text-slate-600 dark:text-slate-300">{f.detail}</span>
               <span className={`block mt-0.5 ${MUTED}`}>{f.action}</span>
-              {f.tab !== 'diagnostics' && <button onClick={() => onOpen(f)} className="mt-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline">Ver detalhes</button>}
+              <div className="flex flex-wrap items-center gap-3 mt-1">
+                {f.tab !== 'diagnostics' && <button onClick={() => onOpen(f)} className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline">Ver detalhes</button>}
+              </div>
+              <FindingCli cli={f.cli} />
             </div>
           ))}
         </div>

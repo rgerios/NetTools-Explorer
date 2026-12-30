@@ -1,0 +1,5 @@
+{
+  "name": "NetTools Explorer",
+  "description": "Inventário de switches, topologia, tráfego sFlow, syslog, ping, alertas e diagnóstico de rede em um só lugar.",
+  "requestFramePermissions": []
+}
