@@ -62,6 +62,7 @@ export function Segmented({ options, value, onChange }) {
     <div className="inline-flex flex-wrap p-1 rounded-full bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700">
       {options.map((o) => (
         <button
+          type="button"
           key={o.value}
           onClick={() => onChange(o.value)}
           aria-pressed={value === o.value}

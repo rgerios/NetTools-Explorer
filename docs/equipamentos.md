@@ -11,6 +11,30 @@ A coleta usa SSH (recomendado) ou Telnet e só envia comandos de leitura (`show`
 - Preencha a senha de `enable` se o equipamento pedir.
 - Libere o acesso do servidor à porta 22 (ou 23) e ao ping.
 
+## SNMP
+Opcional, em cada switch. Traz o que o SSH não coleta: fontes, ventoinhas, temperatura, PoE, módulos SFP, LACP, erros por porta e a tabela ARP. Aceita **v2c** e **v3**, e a aplicação só faz leituras.
+
+1. No switch, crie um usuário ou community **só de leitura**, aceito apenas do IP do servidor. Prefira v3 com autenticação e criptografia: no v2c a community passa pela rede sem criptografia.
+2. Libere a porta **161/udp** do servidor até o switch.
+3. No cadastro do switch, escolha a versão em **SNMP**, preencha e clique em **Testar SNMP**. O teste mostra o que aquele modelo informa.
+
+**Cisco IOS, v3**
+```text
+access-list 10 permit IP_DO_SERVIDOR
+snmp-server group LEITURA v3 priv access 10
+snmp-server user nettools LEITURA v3 auth sha SENHA_1 priv aes 128 SENHA_2
+```
+
+**Cisco IOS e Dell OS10, v2c**
+```text
+snmp-server community UMA_COMMUNITY_LONGA ro
+```
+Restrinja também a origem com uma ACL. No Dell N-Series (OS6), a sintaxe de v3 e de ACL muda com a versão: siga o guia do seu firmware.
+
+- A leitura acontece junto com a coleta. Se o SNMP falhar, a coleta por SSH continua, e o contrário também.
+- Cada modelo informa uma parte. O consumo por porta PoE só é lido em Cisco; nos demais aparecem o total e o estado de cada porta.
+- A tabela ARP existe em quem roteia: ligue o SNMP pelo menos no core.
+
 ## Syslog
 Destino: porta **5514**, UDP ou TCP.
 

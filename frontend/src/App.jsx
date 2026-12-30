@@ -72,6 +72,7 @@ import NetworkAuditView from './NetworkAuditView';
 import PasswordDialog from './PasswordDialog';
 import PortDetailModal from './PortDetailModal';
 import StatusView from './StatusView';
+import SnmpFields, { BLANK_SNMP, snmpFromSwitch, snmpPayload } from './SnmpFields';
 import { SwitchHardwareTab, SwitchLacpTab } from './SwitchHardwarePanels';
 import SyslogsView from './SyslogsView';
 import TopologyView from './TopologyView';
@@ -224,6 +225,7 @@ export default function App() {
     username: '',
     password: '',
     enable_secret: '',
+    ...BLANK_SNMP,
   });
   const [siteForm, setSiteForm] = useState({ name: '', description: '', color: '#10b981' });
   const [switchModalMode, setSwitchModalMode] = useState('create'); // create | edit | clone
@@ -313,6 +315,7 @@ export default function App() {
     if (!res.ok) return null;
     const data = await res.json();
     setSelectedSwitch(data);
+    if (!data.hardware) setSwitchDetailTab((t) => (t === 'hardware' || t === 'lacp' ? 'ports' : t));
     return data;
   };
 
@@ -572,6 +575,7 @@ export default function App() {
     username: '',
     password: '',
     enable_secret: '',
+    ...BLANK_SNMP,
   };
 
   const openAddSwitch = () => {
@@ -598,6 +602,7 @@ export default function App() {
       username: sw.username,
       password: '',
       enable_secret: '',
+      ...snmpFromSwitch(sw),
     });
     setShowAddSwitch(true);
   };
@@ -644,7 +649,7 @@ export default function App() {
     }
 
     if (switchModalMode === 'edit' && editingSwitchId) {
-      const payload = { ...form, site_id: form.site_id ? Number(form.site_id) : null };
+      const payload = { ...form, ...snmpPayload(form), site_id: form.site_id ? Number(form.site_id) : null };
       if (!payload.password) delete payload.password;
       if (!payload.enable_secret) delete payload.enable_secret;
       const res = await authFetch(`${API}/switches/${editingSwitchId}`, {
@@ -667,6 +672,7 @@ export default function App() {
 
     const payload = {
       ...form,
+      ...snmpPayload(form),
       site_id: form.site_id ? Number(form.site_id) : null,
     };
     const res = await authFetch(`${API}/switches`, {
@@ -1136,7 +1142,13 @@ export default function App() {
                       </div>
                     </div>
 
-                    {switchDetailTab === 'hardware' && <SwitchHardwareTab sw={selectedSwitch} onOpenPort={openPortDetail} />}
+                    {selectedSwitch.snmp?.error && (
+                      <p className="rounded-xl bg-amber-50 dark:bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+                        SNMP: {selectedSwitch.snmp.error}.{selectedSwitch.hardware ? ' Abaixo está a última leitura que funcionou.' : ''}
+                      </p>
+                    )}
+
+                    {switchDetailTab === 'hardware' && selectedSwitch.hardware && <SwitchHardwareTab sw={selectedSwitch} onOpenPort={openPortDetail} />}
 
                     {switchDetailTab === 'lacp' && <SwitchLacpTab sw={selectedSwitch} />}
 
@@ -1228,7 +1240,7 @@ export default function App() {
                                             : 'bg-cyan-50 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
                                         }`}
                                       >
-                                        <Cable className="w-3 h-3" /> {p.sfp.rx_dbm} dBm
+                                        <Cable className="w-3 h-3" /> {p.sfp.rx_dbm != null ? `${p.sfp.rx_dbm} dBm` : 'SFP'}
                                       </span>
                                     ) : p.poe?.watts > 0 ? (
                                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
@@ -1622,7 +1634,7 @@ export default function App() {
                 <div className="font-semibold flex items-center gap-1.5">
                   <Copy className="w-3.5 h-3.5" /> Copiando de {cloneSource.name}
                 </div>
-                <div>Fabricante, protocolo, usuário, senha e enable secret serão reaproveitados — defina apenas o nome e o IP do novo switch.</div>
+                <div>Fabricante, protocolo, usuário, senhas e SNMP serão reaproveitados — defina apenas o nome e o IP do novo switch.</div>
               </div>
             )}
 
@@ -1677,7 +1689,8 @@ export default function App() {
                   onChange={(e) => setForm({ ...form, enable_secret: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm"
                 />
-                <p className="text-[11px] text-slate-400 dark:text-slate-500">As credenciais são armazenadas criptografadas e usadas apenas para coleta via SSH/Telnet.</p>
+                <SnmpFields form={form} setForm={setForm} saved={switchModalMode === 'edit' ? switches.find((s) => s.id === editingSwitchId) : null} authFetch={authFetch} api={API} />
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">As credenciais são armazenadas criptografadas e usadas apenas para a coleta.</p>
               </>
             )}
 

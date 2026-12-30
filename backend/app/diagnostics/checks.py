@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.collectors.parsers import normalize_port_name
 from app.diagnostics import config_audit
 from app.diagnostics.ping import ping_findings
-from app.models import (DiagnosticSettings, InterfaceTraffic, PingTarget, SflowInterface, StpRootChange, StpVlanInstance, Switch, SwitchConfigSnapshot, SwitchMetric,
+from app.models import (DiagnosticSettings, InterfaceTraffic, PingTarget, SflowInterface, StpRootChange, StpVlanInstance, Switch, SwitchConfigSnapshot, SwitchHardware, SwitchMetric,
                         SwitchPort, SyslogMessage, Vlan)
 
 DEFAULT_STP_PRIORITY = 32768
@@ -44,6 +44,10 @@ CHECKS = {
     "flapping": ("Portas e links", "Portas sem oscilar", "Porta que cai e volta causa interrupções curtas, difíceis de achar.", "syslog"),
     "err-disabled": ("Portas e links", "Sem portas desligadas por proteção", "O switch desligou a porta para se proteger. A causa ainda existe.", "ports"),
     "spof": ("Portas e links", "Sem ponto único de falha", "Se este switch cair, outros param junto.", "ports"),
+    "hw-health": ("Equipamento", "Fontes, ventoinhas e temperatura", "Uma fonte ou ventoinha parada costuma avisar antes de o switch desligar.", "snmp"),
+    "hw-optics": ("Equipamento", "Sinal óptico dentro do limite", "Sinal fraco indica conector sujo, fibra dobrada ou módulo no fim da vida.", "snmp"),
+    "hw-poe": ("Equipamento", "Energia PoE com folga", "Sem folga, o próximo telefone ou AP ligado fica sem energia.", "snmp"),
+    "hw-lag": ("Portas e links", "Agregações com todas as portas", "Um membro parado reduz a banda e a redundância sem derrubar o link.", "snmp"),
     "dup-ip": ("Endereçamento", "Sem IP duplicado", "Dois equipamentos com o mesmo IP perdem conexão de forma alternada.", "syslog"),
     "dhcp-config": ("Endereçamento", "Proteção contra DHCP falso", "Sem DHCP snooping, um roteador doméstico ligado na rede distribui endereços errados.", "config"),
     "offline": ("Disponibilidade", "Switches respondendo", "Switch fora do ar deixa seus usuários sem rede.", "metrics"),
@@ -59,7 +63,8 @@ _NEEDS = {
     "ports": ("switch coletado", "switches coletados", "Faça uma coleta em Switches."),
     "links": ("link com as duas pontas conhecidas", "links com as duas pontas conhecidas", "Precisa que os vizinhos (CDP ou LLDP) sejam switches cadastrados e coletados."),
     "syslog": ("switch enviando syslog", "switches enviando syslog", "Nenhum switch enviou syslog no período."),
-    "counters": ("porta com contadores", "portas com contadores", "Usa os contadores do sFlow."),
+    "counters": ("porta com contadores", "portas com contadores", "Usa os contadores do sFlow ou do SNMP."),
+    "snmp": ("switch lido por SNMP", "switches lidos por SNMP", "Informe SNMP no cadastro do switch."),
     "metrics": ("switch medido", "switches medidos", "Ainda não há medições."),
     "cpu": ("switch com CPU lida", "switches com CPU lida", "A leitura de CPU depende do fabricante."),
     "targets": ("destino medido", "destinos medidos", "Cadastre destinos em Ping: gateway, internet, servidores, filiais."),
@@ -334,6 +339,49 @@ def run_checks(db: Session, now: datetime, since: datetime, limits: DiagnosticSe
             if amount >= limits.port_min_events and pct >= limit:
                 shown = f"{pct:.2f}".replace(".", ",")
                 bad_ports[(by_ip.get(ip), ip)].append(f"{name or f'interface {index}'}: {shown}% de {kind}")
+
+    # --- read over SNMP ---
+    readings = [(by_id[r.switch_id], r) for r in db.query(SwitchHardware).filter(SwitchHardware.data.isnot(None)) if r.data]
+    measured = {sid for (sid, _) in bad_ports} | {by_ip.get(c[0]) for c in counters}
+    counted = len(counters)
+    for sw, reading in readings:
+        d, up = reading.data, {normalize_port_name(p.name): p for p in ports[sw.id] if p.status == "up"}
+        for what, items in (("Fonte", d["power_supplies"]), ("Ventoinha", d["fans"]), ("Temperatura", d["temperatures"])):
+            for severity, state in (("critical", "fault"), ("warning", "warn")):
+                if names := [x["name"] + (f" ({x['celsius']:g} °C)" if "celsius" in x else "") for x in items if x["status"] == state]:
+                    add(severity, "hw-health", f"{what} em {'falha' if state == 'fault' and what != 'Temperatura' else 'alerta'} em {sw.name}", f"O próprio switch avisa: {_list(names)}.",
+                        "Verifique ar-condicionado e ventilação." if what == "Temperatura" else "Confira cabo de energia e peça a troca do módulo.", sw.id)
+        if wrong := [m for m in d["stack"] if not m["ok"]]:
+            add("critical", "hw-health", f"Stack com problema em {sw.name}", _list([f"unidade {m['number']}: {m['status'].lower()}" for m in wrong]) + ".", "Confira os cabos de stack e a versão de cada unidade.", sw.id)
+        weak = []
+        for p in d["ports"]:
+            port = next((up[n] for n in p["names"] if n in up), None)
+            if port is not None and p.get("sfp", {}).get("status") == "warn":
+                rx = p["sfp"]["rx_dbm"]
+                weak.append(port.name + (f" (recebe {rx:g} dBm)".replace(".", ",") if rx is not None else ""))
+        if weak:
+            add("warning", "hw-optics", f"Sinal óptico fora do limite em {sw.name}", f"Passou do limite do próprio módulo: {_list(weak)}.", "Limpe os conectores, confira a fibra e teste outro módulo.", sw.id)
+        poe = d["poe"]
+        if poe["fault"]:
+            add("critical", "hw-poe", f"Fonte de PoE em falha em {sw.name}", "O próprio switch informa a falha.", "Verifique a fonte do switch.", sw.id)
+        elif poe["budget_watts"] and 100 * poe["used_watts"] / poe["budget_watts"] >= limits.poe_used_pct:
+            add("warning", "hw-poe", f"PoE perto do limite em {sw.name}", f"{poe['used_watts']} W de {poe['budget_watts']} W em uso.", "Distribua os aparelhos em outro switch ou aumente a fonte.", sw.id)
+        for lag in d["lags"]:
+            if lag["status"] == "degraded":
+                out_of = [f"{m['port']}: {m['lacp_state'].lower()}" for m in lag["members"] if m["status"] == "suspended"]
+                add("warning", "hw-lag", f"{lag['name']} sem todas as portas em {sw.name}", _list(out_of) + ".", "Confira cabo, velocidade e LACP nas duas pontas.", sw.id)
+        if sw.id in measured:
+            continue  # sFlow already measures these ports, minute by minute
+        for p in d["ports"]:
+            grown = p.get("growth")
+            if not grown:
+                continue
+            counted += 1
+            for key, limit, kind in (("errors", limits.port_errors_pct, "erros"), ("discards", limits.port_discards_pct, "descartes")):
+                pct = 100 * grown[key] / (grown["packets"] + grown[key]) if grown[key] else 0
+                if grown[key] >= limits.port_min_events and pct >= limit:
+                    name = next((x.name for x in ports[sw.id] if normalize_port_name(x.name) in p["names"]), p["names"][0])
+                    bad_ports[(sw.id, sw.ip_address)].append(f"{name}: {f'{pct:.2f}'.replace('.', ',')}% de {kind}")
     for (sid, ip), items in bad_ports.items():
         add("warning", "port-errors", f"Erros ou descartes em {_n(len(items), 'porta', 'portas')} de {by_id[sid].name if sid else ip}", _list(items) + ".", "Erros: troque cabo ou transceiver. Descartes: veja se o link enche em Capacidade.", sid)
 
@@ -346,7 +394,8 @@ def run_checks(db: Session, now: datetime, since: datetime, limits: DiagnosticSe
         "ports": sum(bool(p) for p in ports.values()),
         "links": len(pairs),
         "syslog": db.query(func.count(m.switch_id.distinct())).filter(m.received_at >= since).scalar(),
-        "counters": len(counters),
+        "counters": counted,
+        "snmp": len(readings),
         "metrics": db.query(func.count(SwitchMetric.switch_id.distinct())).filter(SwitchMetric.recorded_at >= since).scalar(),
         "cpu": db.query(func.count(SwitchMetric.switch_id.distinct())).filter(SwitchMetric.recorded_at >= since, SwitchMetric.cpu_pct.isnot(None)).scalar(),
         "targets": targets,

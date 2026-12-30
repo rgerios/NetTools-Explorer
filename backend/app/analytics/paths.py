@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.analytics.environment import short_name, switch_ids_by_name
 from app.collectors.parsers import normalize_port_name
-from app.models import MacEntry, Site, Switch, SwitchPort, Vlan, WifiAp, WifiClient
+from app.models import ArpEntry, MacEntry, Site, Switch, SwitchPort, Vlan, WifiAp, WifiClient
 
 
 def mac_digits(text: str) -> str:
@@ -73,6 +73,9 @@ class Network:
         wifi = {c.mac: (c, ap) for c, ap in db.query(WifiClient, WifiAp.name).join(WifiAp)}
         aps = {a.mac: a for a in db.query(WifiAp)}
         entries = db.query(MacEntry).all()
+        addresses: dict[str, list[str]] = defaultdict(list)
+        for mac, ip in db.query(ArpEntry.mac, ArpEntry.ip_address).distinct().order_by(ArpEntry.ip_address):
+            addresses[mac].append(ip)
         self.crowd = Counter((e.switch_id, normalize_port_name(e.port_name)) for e in entries)
         # The controller knows clients and access points that the last collection
         # of the switch did not see yet: they are behind the port of the access point.
@@ -94,7 +97,11 @@ class Network:
             elif port is not None and key not in self.uplinks and self.crowd[key] == 1:
                 # With more MACs on the port, there is no telling whose name it is.
                 ip, name = port.connected_device_ip, port.connected_device_name
-            self.hosts.append({"entry": e, "digits": digits, "key": key, "port": port, "uplink": key in self.uplinks, "ip": ip, "name": name, "wifi": radio})
+            ips = addresses.get(digits, [])
+            # The neighbor protocol may be older than the ARP table of the router.
+            if ips and (ip is None or (radio is None and digits not in aps)):
+                ip = ip if ip in ips else ips[0]
+            self.hosts.append({"ips": {i for i in (ip, *ips) if i}, "entry": e, "digits": digits, "key": key, "port": port, "uplink": key in self.uplinks, "ip": ip, "name": name, "wifi": radio})
 
     # --- search ---
 
@@ -106,7 +113,7 @@ class Network:
             sw, e = self.switches[h["entry"].switch_id], h["entry"]
             if edge_only and h["uplink"]:
                 continue
-            fields = (e.mac_address, h["ip"], h["name"], h["wifi"], e.port_name, h["port"].description if h["port"] else None, sw.name, self.site(sw))
+            fields = (e.mac_address, *h["ips"], h["name"], h["wifi"], e.port_name, h["port"].description if h["port"] else None, sw.name, self.site(sw))
             if text and not (digits and digits in h["digits"]) and not any(text in f.lower() for f in fields if f):
                 continue
             out.append(h)
@@ -119,7 +126,7 @@ class Network:
         return {
             "switch_id": sw.id, "switch_name": sw.name, "switch_ip": sw.ip_address, "site_name": self.site(sw), "port_id": port.id if port else None, "port_name": e.port_name,
             "port_status": port.status if port else None, "port_description": port.description if port else None, "is_uplink": h["uplink"], "mac_address": e.mac_address,
-            "ip_address": h["ip"], "hostname": h["name"], "vlan_id": e.vlan_id, "entry_type": e.entry_type, "last_seen": e.last_seen, "wifi": h["wifi"],
+            "ip_address": h["ip"], "other_ips": len(h["ips"]) - 1 if h["ips"] else 0, "hostname": h["name"], "vlan_id": e.vlan_id, "entry_type": e.entry_type, "last_seen": e.last_seen, "wifi": h["wifi"],
         }
 
     # --- path ---
@@ -131,7 +138,7 @@ class Network:
                 return {"label": sw.name, "ip": sw.ip_address, "mac": None, "vlan_id": None, "switch": sw, "port": None}
         digits = mac_digits(text) if re.fullmatch(r"[0-9a-f:.\-]{12,17}", text) else ""
         edge = [h for h in self.hosts if not h["uplink"]]
-        found = [h for h in edge if (len(digits) == 12 and h["digits"] == digits) or text in ((h["ip"] or "").lower(), (h["name"] or "").lower())]
+        found = [h for h in edge if (len(digits) == 12 and h["digits"] == digits) or text in h["ips"] or text == (h["name"] or "").lower()]
         if not found and len(text) >= 4:
             found = [h for h in edge if text in (h["name"] or "").lower()]
         if not found:

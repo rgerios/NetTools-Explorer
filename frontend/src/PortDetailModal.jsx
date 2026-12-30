@@ -46,6 +46,13 @@ function CopySnippet({ text }) {
   );
 }
 
+const POE_STATUS = { delivering: 'Fornecendo energia', off: 'Nada para alimentar', disabled: 'PoE desligado na configuração', fault: 'Falha' };
+
+function elapsed(seconds) {
+  if (seconds >= 86400) return `${Math.floor(seconds / 86400)} d`;
+  return seconds >= 3600 ? `${Math.floor(seconds / 3600)} h` : `${Math.floor(seconds / 60)} min`;
+}
+
 export default function PortDetailModal({
   sw,
   port,
@@ -115,7 +122,7 @@ export default function PortDetailModal({
 
   if (!sw || !port) return null;
   // Only the demo server has these: the application never acts on a port.
-  const simulated = Boolean(sw.hardware);
+  const simulated = Boolean(sw.hardware && sw.hardware.source !== 'snmp');
 
   const fetchLive = async () => {
     setLiveLoading(true);
@@ -324,10 +331,11 @@ export default function PortDetailModal({
                     <Zap className="w-3.5 h-3.5" /> Alimentação PoE
                   </div>
                   <div className="font-mono font-bold text-slate-900 dark:text-slate-50">
-                    {port.poe.watts} W <span className="font-normal text-slate-500 dark:text-slate-400">/ máx {port.poe.max_watts} W</span>
+                    {port.poe.watts != null ? `${port.poe.watts} W` : 'Consumo não informado'}
+                    {port.poe.max_watts != null && <span className="font-normal text-slate-500 dark:text-slate-400"> / máx {port.poe.max_watts} W</span>}
                   </div>
                   <div className="text-[11px] text-amber-800/90 dark:text-amber-200/90">
-                    {port.poe.pd_class} • {port.poe.device || port.poe.status}
+                    {[port.poe.pd_class, port.poe.device || POE_STATUS[port.poe.status] || port.poe.status].filter(Boolean).join(' • ')}
                   </div>
                 </div>
               )}
@@ -344,9 +352,23 @@ export default function PortDetailModal({
                     <Cable className="w-3.5 h-3.5 text-cyan-600" /> Transceiver SFP / DDM
                   </div>
                   <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200">
-                    TX: <strong>{port.sfp.tx_dbm} dBm</strong> • RX: <strong>{port.sfp.rx_dbm} dBm</strong> • {port.sfp.temp_c} °C
+                    TX: <strong>{port.sfp.tx_dbm ?? '–'} dBm</strong> • RX: <strong>{port.sfp.rx_dbm ?? '–'} dBm</strong> • {port.sfp.temp_c ?? '–'} °C
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-300">{port.sfp.note}</div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300">{port.sfp.note || [port.sfp.model, port.sfp.serial].filter(Boolean).join(' • ')}</div>
+                </div>
+              )}
+
+              {(port.counters || port.changed_seconds != null) && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 space-y-1">
+                  <div className="font-semibold text-slate-900 dark:text-slate-50">Lido por SNMP</div>
+                  {port.changed_seconds != null && <div>{port.status === 'up' ? 'Ligada' : 'Neste estado'} há {elapsed(port.changed_seconds)}</div>}
+                  {port.growth ? (
+                    <div>
+                      <strong>{port.growth.errors.toLocaleString('pt-BR')}</strong> erros e <strong>{port.growth.discards.toLocaleString('pt-BR')}</strong> descartes em {port.growth.hours.toLocaleString('pt-BR')} h
+                    </div>
+                  ) : (
+                    port.counters && <div>{port.counters.errors.toLocaleString('pt-BR')} erros e {port.counters.discards.toLocaleString('pt-BR')} descartes desde que o switch ligou</div>
+                  )}
                 </div>
               )}
             </div>

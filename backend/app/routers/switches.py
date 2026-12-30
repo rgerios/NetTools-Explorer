@@ -8,17 +8,21 @@ from sqlalchemy.orm import Session
 from app.applog import log_event
 from app.auth import get_current_user, require_admin
 from app.analytics.environment import metric_series, short_name, switch_ids_by_name
+from app.collectors import hardware
 from app.collectors.config_collector import capture_switch_config
 from app.collectors.config_secrets import hide_secrets
 from app.collectors.switch_collector import collect_switch_data, fetch_port_detail
+from app.collectors.parsers import normalize_port_name
 from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import encrypt_secret
 from app.database import get_db
 from app.models import (
+    ArpEntry,
     MacEntry,
     Site,
     Switch,
     SwitchConfigSnapshot,
+    SwitchHardware,
     SwitchPort,
     User,
     Vlan,
@@ -30,6 +34,7 @@ from app.schemas import (
     ConfigDiffOut,
     ConfigSnapshotDetailOut,
     ConfigSnapshotOut,
+    SnmpTest,
     SwitchCloneRequest,
     SwitchCreate,
     SwitchDetailOut,
@@ -38,6 +43,40 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/switches", tags=["switches"])
+
+_SNMP_SECRETS = ("snmp_community", "snmp_auth_password", "snmp_priv_password")
+_SNMP_FIELDS = ("snmp_version", "snmp_port", "snmp_username", "snmp_auth_protocol", "snmp_priv_protocol", *_SNMP_SECRETS)
+
+
+def _apply_snmp(sw: Switch, values: dict) -> None:
+    """Moves the SNMP fields out of values to the switch, and refuses half a login."""
+    fields = {k: values.pop(k) for k in _SNMP_FIELDS if k in values}
+    for k, v in fields.items():
+        if k not in _SNMP_SECRETS:
+            setattr(sw, k, v or None)
+        elif v:
+            setattr(sw, k, encrypt_secret(v))
+    # What the chosen version does not use is not kept.
+    unused = _SNMP_FIELDS if not sw.snmp_version else ("snmp_username", "snmp_auth_protocol", "snmp_priv_protocol", "snmp_auth_password", "snmp_priv_password") if sw.snmp_version == "2c" else ("snmp_community",)
+    for k in (*unused, *(("snmp_auth_password",) if not sw.snmp_auth_protocol else ()), *(("snmp_priv_password",) if not sw.snmp_priv_protocol else ())):
+        setattr(sw, k, None)
+    if not sw.snmp_version:
+        return
+    sw.snmp_port = sw.snmp_port or 161
+    problem = None
+    if sw.snmp_version == "2c" and not sw.snmp_community:
+        problem = "informe a community"
+    elif sw.snmp_version == "3":
+        if not sw.snmp_username:
+            problem = "informe o usuário"
+        elif sw.snmp_auth_protocol and not sw.snmp_auth_password:
+            problem = "informe a senha de autenticação"
+        elif sw.snmp_priv_protocol and not sw.snmp_auth_protocol:
+            problem = "a criptografia exige também autenticação"
+        elif sw.snmp_priv_protocol and not sw.snmp_priv_password:
+            problem = "informe a senha de criptografia"
+    if problem:
+        raise HTTPException(status_code=422, detail=f"SNMP: {problem}.")
 
 
 @router.get("", response_model=list[SwitchOut])
@@ -65,11 +104,33 @@ def create_switch(
     data["password"] = encrypt_secret(data["password"])
     if data.get("enable_secret"):
         data["enable_secret"] = encrypt_secret(data["enable_secret"])
+    snmp = {k: data.pop(k) for k in _SNMP_FIELDS}
     sw = Switch(**data)
+    _apply_snmp(sw, snmp)
     db.add(sw)
     db.commit()
     db.refresh(sw)
     return sw
+
+
+@router.post("/snmp/test")
+def test_snmp(
+    payload: SnmpTest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Reads everything once and tells what this switch offers. Stores nothing."""
+    probe = Switch(name="teste", ip_address=payload.ip_address, vendor=payload.vendor)
+    saved = db.get(Switch, payload.switch_id) if payload.switch_id else None
+    if saved is not None and saved.ip_address == payload.ip_address:
+        for k in _SNMP_SECRETS:
+            setattr(probe, k, getattr(saved, k))
+    _apply_snmp(probe, payload.model_dump(include=set(_SNMP_FIELDS)))
+    try:
+        data, arp = hardware.build(hardware.read(hardware.access_of(probe), payload.vendor))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=f"SNMP: {exc}.")
+    return {"system_name": data["system_name"], "description": data["description"], "found": hardware.summary(data, arp)}
 
 
 @router.post("/{switch_id}/clone", response_model=SwitchOut, status_code=201)
@@ -100,6 +161,7 @@ def clone_switch(
         username=source.username,
         password=source.password,
         enable_secret=source.enable_secret,
+        **{k: getattr(source, k) for k in _SNMP_FIELDS},
         model=source.model,
         image_url=source.image_url,
     )
@@ -211,7 +273,7 @@ def network_insights(
         sw = db.query(Switch).filter(Switch.id == switch_id).first()
         if not sw:
             raise HTTPException(status_code=404, detail="Switch não encontrado")
-        has_cpu_support = bool(get_vendor_profile(sw.vendor).parse_resource_usage)
+        has_cpu_support = bool(sw.snmp_version or get_vendor_profile(sw.vendor).parse_resource_usage)
     else:
         has_cpu_support = True
     return {"days": days, "has_cpu_support": has_cpu_support, **metric_series(db, days * 24, switch_id)}
@@ -372,7 +434,14 @@ def get_switch(
     sw = db.query(Switch).filter(Switch.id == switch_id).first()
     if not sw:
         raise HTTPException(status_code=404, detail="Switch não encontrado")
-    return sw
+    row = db.get(SwitchHardware, sw.id)
+    out = SwitchDetailOut.model_validate(sw)
+    out.snmp = row
+    out.hardware, out.port_channels, extra = hardware.shown(sw, row)
+    for p in out.ports:
+        for k, v in extra.get(normalize_port_name(p.name), {}).items():
+            setattr(p, k, v)
+    return out
 
 
 @router.patch("/{switch_id}", response_model=SwitchOut)
@@ -393,6 +462,20 @@ def update_switch(
         updates["password"] = encrypt_secret(updates["password"])
     if updates.get("enable_secret"):
         updates["enable_secret"] = encrypt_secret(updates["enable_secret"])
+    if new_ip and new_ip != sw.ip_address:
+        # A saved SNMP password is only ever sent to the address it was typed for.
+        for k in _SNMP_SECRETS:
+            if getattr(sw, k) and not updates.get(k) and updates.get("snmp_version", sw.snmp_version):
+                raise HTTPException(status_code=422, detail="O IP mudou: digite de novo a community ou as senhas SNMP.")
+    with db.no_autoflush:
+        try:
+            _apply_snmp(sw, updates)
+        except HTTPException:
+            db.rollback()
+            raise
+    if not sw.snmp_version:
+        db.query(SwitchHardware).filter(SwitchHardware.switch_id == sw.id).delete()
+        db.query(ArpEntry).filter(ArpEntry.switch_id == sw.id).delete()
     for k, v in updates.items():
         setattr(sw, k, v)
     db.commit()

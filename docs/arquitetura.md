@@ -87,4 +87,4 @@ Cria localidades, 8 switches e semanas de dados fictícios. Use em uma instânci
 Entre como administrador e, em **Switches**, clique em **Carregar Demo Enterprise**. O botão aparece enquanto não há nenhum switch cadastrado.
 
 ### Servidor de demonstração em Node
-`server.js` e `server/` são uma API **simulada**, com dados fictícios em memória, para mostrar a interface sem banco nem Docker (`npm install && npm run dev`, na raiz). Não fala com equipamentos e não faz parte da instalação. Só ali aparecem PoE, SFP, LACP, teste de cabo e ações em porta, que a aplicação real não coleta nem executa. A tela Wi-Fi não existe nele.
+`server.js` e `server/` são uma API **simulada**, com dados fictícios em memória, para mostrar a interface sem banco nem Docker (`npm install && npm run dev`, na raiz). Não fala com equipamentos e não faz parte da instalação. Só ali aparecem o teste de cabo e as ações em porta, que a aplicação real não executa. A tela Wi-Fi não existe nele.

@@ -8,9 +8,11 @@ from ipaddress import ip_address, ip_network
 from sqlalchemy.orm import Session
 
 from app.collectors.config_collector import _diff_counts, _hash_config
+from app.collectors.parsers import normalize_port_name
 from app.crypto import encrypt_secret
 from app.capacity.days import get_settings as capacity_settings
 from app.models import (
+    ArpEntry,
     DetectionSettings,
     Firewall,
     FirewallLog,
@@ -34,6 +36,7 @@ from app.models import (
     StpVlanInstance,
     Switch,
     SwitchConfigSnapshot,
+    SwitchHardware,
     SwitchMetric,
     SwitchPort,
     SyslogMessage,
@@ -115,6 +118,42 @@ def _add_ports(db: Session, rng: random.Random, sw: Switch, uplink: str | None, 
                         entry_type="dynamic",
                     )
                 )
+
+
+def _add_hardware(db: Session, rng: random.Random, sw: Switch, now: datetime) -> None:
+    """What SNMP would bring, with a power supply, an optical signal and a link aggregation in trouble."""
+    core, clinic = sw.name == "SW-HOSP-CORE-01", sw.name == "SW-CLIN-DIST-01"
+    has_poe = sw.model.endswith(("P", "PS"))
+    db.flush()
+    rows = db.query(SwitchPort).filter(SwitchPort.switch_id == sw.id).order_by(SwitchPort.id).all()
+    ports, used = [], 0.0
+    for p in rows:
+        up = p.status == "up"
+        item = {
+            "names": [normalize_port_name(p.name)], "changed_seconds": rng.randrange(3600, 40 * 86400),
+            "counters": {"errors": rng.randrange(0, 40), "discards": rng.randrange(0, 90), "packets": rng.randrange(10**6, 10**9)}, "growth": {"errors": 0, "discards": 0, "packets": 10**6, "hours": 1.0},
+        }
+        if has_poe and not p.is_uplink:
+            watts = round(rng.uniform(3.5, 12.5), 1) if up and p.connected_device_type != "host" else 0.0
+            used += watts
+            item["poe"] = {"supported": True, "status": "delivering" if watts else "fault" if p.status == "err-disabled" else "off", "watts": watts, "max_watts": 30.0, "pd_class": "Classe 3" if watts else None}
+        if p.is_uplink:
+            item["sfp"] = {"present": True, "model": "SFP-10G-LR", "serial": f"DEMO{sw.id:04d}", "tx_dbm": -2.1, "rx_dbm": -19.4 if clinic else round(rng.uniform(-8, -4), 1), "temp_c": 41.0, "status": "warn" if clinic else "ok"}
+        ports.append(item)
+    members = [{"port": n, "speed_mbps": 1000, "status": s, "lacp_state": t} for n, s, t in (("Gi1/0/22", "bundled", "Em sincronia"), ("Gi1/0/23", "suspended", "O outro lado não responde LACP"))]
+    data = {
+        "description": f"{sw.model} (demonstração)", "system_name": sw.name, "uptime_seconds": rng.randrange(5, 300) * 86400, "firmware_version": sw.os_version, "serial_number": f"DEMO{sw.id:06d}", "model": sw.model,
+        "temperatures": [{"name": "Entrada de ar", "celsius": 34 + sw.id % 6, "status": "ok"}], "temperature_c": 34 + sw.id % 6, "temp_status": "ok",
+        "fans": [{"name": f"Ventoinha {n}", "status": "ok", "rpm": 4200 + 90 * n} for n in (1, 2)], "power_supplies": [{"name": "Fonte A", "status": "ok"}, {"name": "Fonte B", "status": "fault" if core else "absent"}],
+        "poe": {"supported": has_poe, "budget_watts": 370 if has_poe else 0, "used_watts": round(used), "fault": False}, "stack": [], "ports": ports, "failed": [],
+        "lags": [{"name": "Po1", "description": "Servidores", "protocol": "LACP", "mode": "active", "status": "degraded", "aggregate_mbps": 1000, "members": members}] if core else [],
+    }
+    sw.snmp_version, sw.snmp_port, sw.snmp_community = "2c", 161, encrypt_secret("demo")
+    sw.serial_number = data["serial_number"]
+    db.add(SwitchHardware(switch_id=sw.id, data=data, read_at=now, tried_at=now))
+    if core:
+        for n, (mac, vlan) in enumerate(db.query(MacEntry.mac_address, MacEntry.vlan_id).filter(MacEntry.switch_id == sw.id).order_by(MacEntry.id), 1):
+            db.add(ArpEntry(switch_id=sw.id, ip_address=f"192.0.2.{100 + n}", mac=mac.replace(".", ""), interface=f"Vlan{vlan}", vlan_id=vlan))
 
 
 def _add_metrics(db: Session, rng: random.Random, sw: Switch, base_lat: float, base_cpu: float | None, now: datetime) -> None:
@@ -509,6 +548,7 @@ def seed_demo(db: Session) -> None:
         db.flush()
         by_name[name] = sw
         _add_ports(db, rng, sw, uplink, active)
+        _add_hardware(db, random.Random(octet), sw, now)
         db.add(Vlan(switch_id=sw.id, vlan_id=10, name="CORP_DATA", status="active"))
         db.add(Vlan(switch_id=sw.id, vlan_id=20, name="VOZ" if site == "Sede Adm" else "VOIP_MED", status="active"))
         _add_metrics(db, rng, sw, latency, cpu, now)

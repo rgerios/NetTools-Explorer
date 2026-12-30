@@ -27,8 +27,10 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
   const poePorts = (sw.ports || []).filter((p) => p.poe?.supported && (p.poe.status === 'delivering' || p.poe.status === 'fault'));
   const sfpPorts = (sw.ports || []).filter((p) => p.sfp?.present);
 
+  const good = { ok: 'OK', warn: 'Atenção', fault: 'Falha', absent: 'Não instalada', unknown: 'Sem avaliação do switch' };
   return (
     <div className="space-y-4">
+      {hw.read_at && <p className="text-[11px] text-slate-500 dark:text-slate-400">Lido por SNMP em {new Date(`${hw.read_at}${/Z|[+]/.test(hw.read_at) ? '' : 'Z'}`).toLocaleString('pt-BR')}. Os avisos são do próprio switch.</p>}
       {/* Hardware identity & sensors */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/30 border border-slate-200/80 dark:border-slate-700">
@@ -47,7 +49,7 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
         </div>
         <div
           className={`p-3 rounded-xl border ${
-            hw.temp_status === 'warn'
+            ['warn', 'fault'].includes(hw.temp_status)
               ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30'
               : 'bg-slate-50 dark:bg-slate-700/30 border-slate-200/80 dark:border-slate-700'
           }`}
@@ -57,7 +59,7 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
           </div>
           <div className="font-mono font-bold text-slate-900 dark:text-slate-50 mt-1">
             {hw.temperature_c != null ? `${hw.temperature_c} °C` : '-'}
-            {hw.temp_status === 'warn' && <span className="ml-1.5 text-[10px] text-amber-700 dark:text-amber-300 font-sans">Elevada</span>}
+            {['warn', 'fault'].includes(hw.temp_status) && <span className="ml-1.5 text-[10px] text-amber-700 dark:text-amber-300 font-sans">Elevada</span>}
           </div>
         </div>
       </div>
@@ -72,8 +74,8 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
             {(hw.fans || []).map((f) => (
               <div key={f.name} className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-600 dark:text-slate-300">{f.name}</span>
-                <span className={`font-mono font-semibold ${f.status === 'ok' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`}>
-                  {f.rpm} RPM • {f.status === 'ok' ? 'OK' : 'Atenção'}
+                <span className={`font-mono font-semibold ${f.status === 'ok' ? 'text-emerald-700 dark:text-emerald-400' : f.status === 'unknown' || f.status === 'absent' ? 'text-slate-500 dark:text-slate-400' : 'text-amber-700 dark:text-amber-300'}`}>
+                  {f.rpm ? `${f.rpm} RPM • ` : ''}{good[f.status] || f.status}
                 </span>
               </div>
             ))}
@@ -91,7 +93,7 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
                       : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  {psu.status === 'ok' ? `OK (${psu.watts}W)` : psu.status === 'fault' ? 'Falha / Sem energia' : 'Não instalada'}
+                  {psu.status === 'ok' && psu.watts ? `OK (${psu.watts}W)` : psu.status === 'fault' ? 'Falha / Sem energia' : good[psu.status] || psu.status}
                 </span>
               </div>
             ))}
@@ -129,7 +131,7 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
             </>
           ) : (
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Este modelo ({sw.model}) não fornece alimentação PoE nas portas de acesso.
+              O switch não informa PoE.
             </p>
           )}
           {hw.stack?.enabled && (
@@ -142,7 +144,7 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
                   <span className="font-mono">
                     Switch #{m.number} ({m.role})
                   </span>
-                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{m.status} • prio {m.priority}</span>
+                  <span className={`font-semibold ${m.ok === false ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-400'}`}>{m.status} • prio {m.priority ?? '-'}</span>
                 </div>
               ))}
             </div>
@@ -182,24 +184,26 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
                   >
                     <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-50">{p.name}</td>
                     <td className="py-2 pr-3">
-                      <div className="font-medium">{p.sfp.model}</div>
-                      <div className="text-[10px] text-slate-400 font-mono">{p.sfp.wavelength_nm} nm • {p.sfp.serial}</div>
+                      <div className="font-medium">{p.sfp.model || '-'}</div>
+                      <div className="text-[10px] text-slate-400 font-mono">{[p.sfp.wavelength_nm && `${p.sfp.wavelength_nm} nm`, p.sfp.serial].filter(Boolean).join(' • ')}</div>
                     </td>
-                    <td className="py-2 pr-3 font-mono">{p.sfp.tx_dbm} dBm</td>
-                    <td className={`py-2 pr-3 font-mono font-semibold ${p.sfp.status === 'warn' ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-400'}`}>
-                      {p.sfp.rx_dbm} dBm
+                    <td className="py-2 pr-3 font-mono">{p.sfp.tx_dbm ?? '-'}</td>
+                    <td className={`py-2 pr-3 font-mono font-semibold ${p.sfp.status === 'warn' ? 'text-amber-700 dark:text-amber-300' : p.sfp.status === 'unknown' ? '' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                      {p.sfp.rx_dbm ?? '-'}
                     </td>
-                    <td className="py-2 pr-3 font-mono">{p.sfp.temp_c} °C</td>
+                    <td className="py-2 pr-3 font-mono">{p.sfp.temp_c != null ? `${p.sfp.temp_c} °C` : '-'}</td>
                     <td className="py-2">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                           p.sfp.status === 'warn'
                             ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                            : p.sfp.status === 'unknown'
+                            ? 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                             : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
                         {p.sfp.status === 'warn' ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                        {p.sfp.status === 'warn' ? 'Atenuação RX' : 'Nominal'}
+                        {p.sfp.status === 'warn' ? 'Fora do limite' : p.sfp.status === 'unknown' ? 'Sem limite informado' : 'Dentro do limite'}
                       </span>
                     </td>
                   </tr>
@@ -236,8 +240,8 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
                   >
                     <td className="py-2 pr-3 font-mono font-semibold">{p.name}</td>
                     <td className="py-2 pr-3">{p.connected_device_name || p.poe.device || p.description || '-'}</td>
-                    <td className="py-2 pr-3 text-slate-500 dark:text-slate-400">{p.poe.pd_class}</td>
-                    <td className="py-2 pr-3 font-mono font-semibold text-amber-700 dark:text-amber-300">{p.poe.watts} W</td>
+                    <td className="py-2 pr-3 text-slate-500 dark:text-slate-400">{p.poe.pd_class || '-'}</td>
+                    <td className="py-2 pr-3 font-mono font-semibold text-amber-700 dark:text-amber-300">{p.poe.watts != null ? `${p.poe.watts} W` : '-'}</td>
                     <td className="py-2">
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
@@ -246,7 +250,7 @@ export function SwitchHardwareTab({ sw, onOpenPort }) {
                             : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
-                        {p.poe.status === 'fault' ? 'Bloqueado (err-disabled)' : 'Fornecendo'}
+                        {p.poe.status === 'fault' ? 'Falha' : 'Fornecendo'}
                       </span>
                     </td>
                   </tr>
@@ -277,17 +281,19 @@ export function SwitchLacpTab({ sw }) {
             <div className="flex items-center gap-2">
               <Link2 className="w-4 h-4 text-emerald-600" />
               <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-50">{lag.name}</span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">— {lag.description}</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{lag.description && `— ${lag.description}`}</span>
             </div>
             <span
               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                lag.status === 'degraded'
+                lag.status === 'down'
+                  ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                  : lag.status === 'degraded'
                   ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200'
                   : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
               }`}
             >
-              {lag.status === 'degraded' ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-              {lag.status === 'degraded' ? 'Degradado' : 'Ativo'}
+              {['degraded', 'down'].includes(lag.status) ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+              {lag.status === 'down' ? 'Fora do ar' : lag.status === 'degraded' ? 'Degradado' : 'Ativo'}
             </span>
           </div>
 
@@ -302,7 +308,7 @@ export function SwitchLacpTab({ sw }) {
             </div>
             <div>
               <div className="text-[10px] uppercase font-semibold text-slate-400">Modo</div>
-              <div className="font-semibold mt-0.5 uppercase">{lag.mode}</div>
+              <div className="font-semibold mt-0.5 uppercase">{lag.mode || '-'}</div>
             </div>
             <div>
               <div className="text-[10px] uppercase font-semibold text-slate-400">Par remoto</div>
@@ -333,7 +339,7 @@ export function SwitchLacpTab({ sw }) {
                             : 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
                         }`}
                       >
-                        {m.status === 'bundled' ? 'Bundled (Ativa)' : 'Suspensa'}
+                        {m.status === 'bundled' ? 'Ativa' : m.status === 'disabled' ? 'Desligada' : 'Fora do grupo'}
                       </span>
                     </td>
                     <td className="py-2 text-slate-600 dark:text-slate-300">{m.lacp_state}</td>

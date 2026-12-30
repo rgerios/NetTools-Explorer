@@ -24,6 +24,7 @@ const LIMITS = [
   ['port_errors_pct', 'Erros por porta (%)', 0.001, 100, 'Parte dos pacotes, nas últimas 24h'],
   ['port_discards_pct', 'Descartes por porta (%)', 0.001, 100, 'Parte dos pacotes, nas últimas 24h'],
   ['port_min_events', 'Mínimo de erros ou descartes', 1, 1000000, 'Menos que isso é ignorado'],
+  ['poe_used_pct', 'Uso da energia PoE (%)', 1, 100, 'Lido por SNMP'],
 ];
 
 function FindingCli({ cli }) {

@@ -231,6 +231,11 @@ O painel frontal mostra portas conectadas em verde, uplinks em ciano e desconect
 
 ![Portas de um switch](images/switch-detalhe.webp)
 
+### Hardware, PoE e LACP
+Aparecem nos switches com [SNMP](equipamentos.md#snmp). Os avisos são do próprio switch; quando ele não informa um limite, a tela diz que não há avaliação. Problemas entram no Painel e no Diagnóstico.
+
+![Hardware e PoE](images/switch-hardware.webp)
+
 ### VLANs, MACs e spanning-tree
 ![VLANs](images/switch-vlans.webp)
 ![Tabela MAC](images/switch-macs.webp)
@@ -284,7 +289,7 @@ Em que switch e porta um equipamento está. Aceita IP, MAC (inteiro ou parte), n
 
 ![Rastrear IP / MAC](images/busca-mac.webp)
 
-O IP e o nome vêm do LLDP/CDP e do controlador Wi-Fi. A tabela ARP não é coletada, então nem todo MAC tem IP.
+O IP e o nome vêm da tabela ARP (com SNMP ligado no switch que roteia), do LLDP/CDP e do controlador Wi-Fi.
 
 **Caminho L2** mostra os switches e portas entre dois pontos e avisa quando a VLAN não passa em algum deles. Usa a última coleta.
 

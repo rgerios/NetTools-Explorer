@@ -11,6 +11,15 @@ from app import models  # noqa: F401  (registers the tables)
 # deployment already exists have to be added here.
 _COLUMNS = (
     ("switch_metrics", "reachable BOOLEAN"),
+    ("switches", "snmp_version VARCHAR(4)"),
+    ("switches", "snmp_port INTEGER"),
+    ("switches", "snmp_community TEXT"),
+    ("switches", "snmp_username VARCHAR(64)"),
+    ("switches", "snmp_auth_protocol VARCHAR(12)"),
+    ("switches", "snmp_auth_password TEXT"),
+    ("switches", "snmp_priv_protocol VARCHAR(12)"),
+    ("switches", "snmp_priv_password TEXT"),
+    ("diagnostic_settings", "poe_used_pct DOUBLE PRECISION NOT NULL DEFAULT 80"),
     ("automation_settings", "flow_retention_days INTEGER DEFAULT 30"),
     ("automation_settings", "flow_5m_retention_days INTEGER NOT NULL DEFAULT 90"),
     ("automation_settings", "flow_1h_retention_days INTEGER NOT NULL DEFAULT 395"),

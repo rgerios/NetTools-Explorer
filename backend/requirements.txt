@@ -12,6 +12,7 @@ passlib==1.9.6
 psycopg2-binary==2.9.13
 pydantic==2.14.4
 pydantic-settings==2.16.4
+pysnmp==7.1.38
 pytest==9.2.0
 python-dotenv==1.2.4
 python-multipart==0.0.37
@@ -48,6 +49,7 @@ packaging==26.4
 paramiko==5.1.0
 pillow==13.0.0
 pluggy==1.7.0
+pyasn1==0.6.5
 pycparser==3.12
 pydantic_core==2.50.5
 Pygments==2.21.1

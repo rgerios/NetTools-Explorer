@@ -3,12 +3,12 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-from cryptography.fernet import InvalidToken
 from netmiko import ConnectHandler
 from netmiko.ssh_dispatcher import CLASS_MAPPER
 from sqlalchemy.orm import Session
 
 from app.applog import log_event
+from app.collectors import hardware
 from app.collectors.parsers import (
     classify_neighbor_capabilities,
     normalize_port_name,
@@ -18,7 +18,7 @@ from app.collectors.parsers import (
     parse_stp_changes,
 )
 from app.collectors.vendor_profiles import get_vendor_profile
-from app.crypto import decrypt_secret
+from app.crypto import decrypt_saved
 from app.models import MacEntry, StpPortState, StpRootChange, StpVlanInstance, Switch, SwitchPort, Vlan
 
 
@@ -26,13 +26,6 @@ from app.models import MacEntry, StpPortState, StpRootChange, StpVlanInstance, S
 _TELNET = {"cisco_ios": "cisco_ios_telnet", "cisco_nxos": "cisco_nxos_telnet", "dell_os6": "dell_dnos6_telnet"}
 # A stack takes longer than the 10 seconds of Netmiko to print its MAC table or configuration.
 READ_TIMEOUT = 60
-
-
-def _secret(value: str) -> str:
-    try:
-        return decrypt_secret(value)
-    except InvalidToken as exc:
-        raise RuntimeError("a senha salva não pode ser lida: SWITCH_CREDENTIALS_KEY do .env mudou. Volte a chave antiga ou digite a senha de novo no cadastro do switch") from exc
 
 
 def fit(model, values: dict[str, Any]) -> dict[str, Any]:
@@ -57,13 +50,13 @@ def _build_conn_params(switch: Switch, timeout: int = 15) -> dict[str, Any]:
         "device_type": device_type,
         "host": switch.ip_address,
         "username": switch.username,
-        "password": _secret(switch.password),
+        "password": decrypt_saved(switch.password),
         "port": switch.port,
         "timeout": timeout,
         "read_timeout_override": READ_TIMEOUT,
     }
     if switch.enable_secret:
-        conn_params["secret"] = _secret(switch.enable_secret)
+        conn_params["secret"] = decrypt_saved(switch.enable_secret)
     return conn_params
 
 
@@ -83,6 +76,12 @@ def fetch_port_detail(switch: Switch, port_name: str) -> str:
 def fetch_resource_usage(switch: Switch) -> Optional[dict[str, Any]]:
     """Connect live and return parsed CPU usage, for vendors with a verified
     command/parser; None (silently) for vendors that don't have one yet."""
+    if switch.snmp_version:
+        try:
+            if (cpu := hardware.read_cpu(switch)) is not None:
+                return {"cpu_pct": cpu}
+        except RuntimeError:
+            pass  # the collection already reports it; try the command
     profile = get_vendor_profile(switch.vendor)
     if not profile.resource_usage_cmd or not profile.parse_resource_usage:
         return None
@@ -131,7 +130,12 @@ def _exclusive(switch: Switch):
 
 def collect_switch_data(switch: Switch, db: Session) -> dict[str, Any]:
     with _exclusive(switch):
-        return _collect(switch, db)
+        try:
+            result = _collect(switch, db)
+        finally:
+            # Apart from SSH: each one still brings its part when the other fails.
+            snmp = hardware.collect(switch, db) if switch.snmp_version else None
+        return {**result, "snmp": snmp}
 
 
 def _collect(switch: Switch, db: Session) -> dict[str, Any]:

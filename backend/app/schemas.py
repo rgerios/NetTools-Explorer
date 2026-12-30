@@ -72,7 +72,30 @@ class SiteOut(BaseModel):
     color: str
 
 
-class SwitchBase(BaseModel):
+SnmpPassword = Annotated[str, Field(min_length=8, max_length=128)]
+
+
+class SnmpFields(BaseModel):
+    """Empty passwords mean "keep the saved one"."""
+
+    snmp_version: Optional[Literal["2c", "3"]] = None
+    snmp_port: Optional[Port] = None
+    snmp_community: Optional[Annotated[str, Field(max_length=128)]] = None
+    snmp_username: Optional[Annotated[str, Field(max_length=32)]] = None
+    snmp_auth_protocol: Optional[Literal["md5", "sha", "sha256", "sha512"]] = None
+    snmp_auth_password: Optional[SnmpPassword] = None
+    snmp_priv_protocol: Optional[Literal["des", "aes", "aes256"]] = None
+    snmp_priv_password: Optional[SnmpPassword] = None
+
+
+class SnmpTest(SnmpFields):
+    snmp_version: Literal["2c", "3"]
+    ip_address: Host
+    vendor: str = "cisco_ios"
+    switch_id: Optional[int] = None
+
+
+class SwitchBase(SnmpFields):
     name: Name
     ip_address: Host
     site_id: Optional[int] = None
@@ -96,7 +119,7 @@ class SwitchCloneRequest(BaseModel):
     site_id: Optional[int] = None
 
 
-class SwitchUpdate(BaseModel):
+class SwitchUpdate(SnmpFields):
     name: Optional[Name] = None
     ip_address: Optional[Host] = None
     site_id: Optional[int] = None
@@ -135,6 +158,12 @@ class SwitchPortOut(BaseModel):
     connected_device_type: Optional[str] = None
     connected_device_name: Optional[str] = None
     connected_device_ip: Optional[str] = None
+    # Read over SNMP
+    poe: Optional[dict] = None
+    sfp: Optional[dict] = None
+    counters: Optional[dict] = None
+    growth: Optional[dict] = None
+    changed_seconds: Optional[int] = None
 
 
 class VlanOut(BaseModel):
@@ -200,9 +229,25 @@ class SwitchOut(BaseModel):
     status: str
     last_collected_at: Optional[datetime] = None
     created_at: datetime
+    # The passwords never leave the server.
+    snmp_version: Optional[str] = None
+    snmp_port: Optional[int] = None
+    snmp_username: Optional[str] = None
+    snmp_auth_protocol: Optional[str] = None
+    snmp_priv_protocol: Optional[str] = None
+
+
+class SnmpStatus(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    read_at: Optional[datetime] = None
+    tried_at: Optional[datetime] = None
+    error: Optional[str] = None
 
 
 class SwitchDetailOut(SwitchOut):
+    hardware: Optional[dict] = None
+    port_channels: list[dict] = []
+    snmp: Optional[SnmpStatus] = None
     ports: list[SwitchPortOut] = []
     vlans: list[VlanOut] = []
     mac_entries: list[MacEntryOut] = []

@@ -29,6 +29,7 @@ class SettingsIn(BaseModel):
     port_errors_pct: float = Field(gt=0, le=100)
     port_discards_pct: float = Field(gt=0, le=100)
     port_min_events: int = Field(ge=1, le=1_000_000)
+    poe_used_pct: float = Field(gt=0, le=100)
 
     @model_validator(mode="after")
     def _order(self):

@@ -42,6 +42,16 @@ class Switch(Base):
     password: Mapped[str] = mapped_column(String(255), nullable=False)
     enable_secret: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
+    # Optional, read only. NULL version = not used.
+    snmp_version: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)  # 2c | 3
+    snmp_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    snmp_community: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # encrypted, like the two passwords
+    snmp_username: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    snmp_auth_protocol: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    snmp_auth_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    snmp_priv_protocol: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    snmp_priv_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     hostname: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     model: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
@@ -61,6 +71,31 @@ class Switch(Base):
     metrics: Mapped[list["SwitchMetric"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
     config_snapshots: Mapped[list["SwitchConfigSnapshot"]] = relationship(back_populates="switch", cascade="all, delete-orphan", passive_deletes=True)
     site: Mapped[Optional["Site"]] = relationship(back_populates="switches")
+
+
+class SwitchHardware(Base):
+    """Last SNMP reading of a switch. See app/collectors/hardware.py."""
+
+    __tablename__ = "switch_hardware"
+
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), primary_key=True)
+    data: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    read_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    tried_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)  # of the last try
+
+
+class ArpEntry(Base):
+    """Which IP each MAC uses, according to the switch that routes for them."""
+
+    __tablename__ = "arp_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    switch_id: Mapped[int] = mapped_column(ForeignKey("switches.id", ondelete="CASCADE"), index=True)
+    ip_address: Mapped[str] = mapped_column(String(45))
+    mac: Mapped[str] = mapped_column(String(12), index=True)  # digits only
+    interface: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    vlan_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
 
 class SwitchMetric(Base):
@@ -203,6 +238,7 @@ class DiagnosticSettings(Base):
     port_errors_pct: Mapped[float] = mapped_column(default=0.01)  # of the packets of the port
     port_discards_pct: Mapped[float] = mapped_column(default=0.1)
     port_min_events: Mapped[int] = mapped_column(Integer, default=100)  # fewer errors or discards than this are ignored
+    poe_used_pct: Mapped[float] = mapped_column(default=80.0)
 
 
 class ToolSettings(Base):

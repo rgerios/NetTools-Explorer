@@ -129,7 +129,7 @@ export default function MacsView({ authFetch, pushToast, onOpenPort }) {
               <span>
                 {searched ? `${results.length >= 200 ? 'Mostrando os 200 primeiros' : `${results.length} encontrados`}` : 'Carregando…'}
               </span>
-              <span>IP e nome vêm do LLDP/CDP e do Wi-Fi</span>
+              <span>IP e nome vêm da tabela ARP (SNMP), do LLDP/CDP e do Wi-Fi</span>
             </div>
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-700/40 text-slate-500 dark:text-slate-400 uppercase tracking-wide text-[10px]">
