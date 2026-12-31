@@ -1207,3 +1207,106 @@ class WifiSettings(Base):
     max_clients: Mapped[int] = mapped_column(Integer, default=40)
     weak_signal_dbm: Mapped[int] = mapped_column(Integer, default=-75)
     weak_clients: Mapped[int] = mapped_column(Integer, default=3)
+
+
+class Rack(Base):
+    __tablename__ = "racks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
+    room: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    u_height: Mapped[int] = mapped_column(Integer, default=42)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class Asset(Base):
+    """A piece of equipment. The ones the application monitors come in by
+    themselves and keep their name, model and serial number up to date."""
+
+    __tablename__ = "assets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))  # see app.inventory.assets.KINDS
+    name: Mapped[str] = mapped_column(String(120))
+    switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), unique=True, nullable=True)
+    ap_id: Mapped[Optional[int]] = mapped_column(ForeignKey("wifi_aps.id", ondelete="SET NULL"), unique=True, nullable=True)
+    firewall_id: Mapped[Optional[int]] = mapped_column(ForeignKey("firewalls.id", ondelete="SET NULL"), unique=True, nullable=True)
+    manufacturer: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    serial: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    replaced_serial: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)  # the network shows another one; nobody checked the dates yet
+    asset_tag: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | stock | maintenance | retired
+    site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
+    rack_id: Mapped[Optional[int]] = mapped_column(ForeignKey("racks.id", ondelete="SET NULL"), nullable=True)
+    position: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # lowest unit it takes
+    u_height: Mapped[int] = mapped_column(Integer, default=1)
+    face: Mapped[str] = mapped_column(String(8), default="both")  # front | rear | both
+    purchase_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    warranty_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    support_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)  # the maker stops fixing it
+    supplier: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class Circuit(Base):
+    """A link bought from an operator."""
+
+    __tablename__ = "circuits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(120))
+    cid: Mapped[str] = mapped_column(String(120))  # how the operator calls it
+    kind: Mapped[str] = mapped_column(String(16), default="internet")  # internet | mpls | l2 | mobile | other
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | planned | cancelled
+    site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
+    down_mbps: Mapped[Optional[float]] = mapped_column(nullable=True)
+    up_mbps: Mapped[Optional[float]] = mapped_column(nullable=True)
+    monthly_cost: Mapped[Optional[float]] = mapped_column(nullable=True)
+    contract_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    public_ips: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    support: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    interface_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sflow_interfaces.id", ondelete="SET NULL"), nullable=True)
+    ping_target_id: Mapped[Optional[int]] = mapped_column(ForeignKey("ping_targets.id", ondelete="SET NULL"), nullable=True)
+
+
+class Contact(Base):
+    """Who to call. Personal data: never goes to the AI, nor its values to the history."""
+
+    __tablename__ = "contacts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    role: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    company: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    email: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
+    circuit_id: Mapped[Optional[int]] = mapped_column(ForeignKey("circuits.id", ondelete="SET NULL"), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class InventorySettings(Base):
+    __tablename__ = "inventory_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    expiry_days: Mapped[int] = mapped_column(Integer, default=60)  # warn this long before a contract or warranty ends
+    history_days: Mapped[int] = mapped_column(Integer, default=730)
+
+
+class ChangeLog(Base):
+    """Who changed what in the application, and notes of what was done in the network."""
+
+    __tablename__ = "change_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, index=True, default=datetime.utcnow)
+    username: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # NULL = the application, from what it read
+    action: Mapped[str] = mapped_column(String(8))  # create | update | delete | note
+    kind: Mapped[str] = mapped_column(String(24))  # see app.inventory.history.AUDITED
+    object_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    changes: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # {field: [before, after]}
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

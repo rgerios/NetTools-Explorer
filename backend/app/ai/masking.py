@@ -16,6 +16,9 @@ from app.ai.vocabulary import QUESTION, SYSLOG
 from app.collectors.config_secrets import HIDDEN, hide_secrets
 from app.models import (
     AppRule,
+    Asset,
+    Circuit,
+    Contact,
     Firewall,
     HostName,
     IpAddress,
@@ -26,6 +29,7 @@ from app.models import (
     NotificationSettings,
     PingTarget,
     PolicyRule,
+    Rack,
     Site,
     Switch,
     SwitchNeighbor,
@@ -125,6 +129,8 @@ def known_names(db: Session) -> list[Name]:
     add("CLIENTE", columns(NotificationSettings.client_name), True)
     add("USUARIO", columns(User.username, Switch.username))
     add("HOST", columns(SwitchPort.connected_device_name, SwitchPort.uplink_remote_device, SwitchNeighbor.remote_device, HostName.name, IpAddress.name, PingTarget.name, PingTarget.address, Firewall.name), True)
+    add("HOST", columns(Asset.name, Rack.name), True)
+    add("NOME", columns(Circuit.cid, Circuit.provider, Contact.name, Contact.company, Asset.serial, Asset.replaced_serial, Asset.asset_tag), True)
     add("REDE", columns(KnownNetwork.name, IpRange.name), True)
     add("NOMEVLAN", columns(Vlan.name))
     add("NOME", columns(Switch.serial_number, Firewall.serial, SwitchPort.description, Site.description, AppRule.name, PolicyRule.name, ManualTopology.name, ManualTopologyNode.label))

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.inventory import history  # noqa: F401  (writes down the changes of who is logged in)
 from app.models import InstanceKey, User
 
 MAX_PASSWORD_BYTES = 72  # limit of bcrypt
@@ -85,6 +86,7 @@ def get_current_user(
     user = db.query(User).filter(User.username == payload["sub"]).first()
     if not user or payload.get("uid") != user.id or payload.get("pwd") != _password_mark(user):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sessão encerrada. Entre novamente.")
+    db.info["username"] = user.username
     return user
 
 

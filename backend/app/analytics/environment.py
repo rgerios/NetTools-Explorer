@@ -292,6 +292,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     from app.diagnostics.settings import get_settings as diagnostic_settings
     from app.detection.anomaly import alert_findings
     from app.flows.monitoring import sflow_findings
+    from app.inventory.assets import inventory_findings
     from app.ipam.health import ipam_findings
     from app.wifi.health import wifi_findings
 
@@ -486,7 +487,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 "Revise o diff da configuração desse dia.", snap.switch_id)
 
     network, covered = run_checks(db, now, since, limits)
-    for f in alert_findings(db) + sflow_findings(db, now) + wifi_findings(db, now) + ipam_findings(db, now) + network:
+    for f in alert_findings(db) + sflow_findings(db, now) + wifi_findings(db, now) + ipam_findings(db, now) + inventory_findings(db) + network:
         add(f["severity"], f["category"], f["title"], f["detail"], f["action"], f.get("switch_id"), f.get("tab", "flows"))
         findings[-1]["ip"] = f.get("ip")
 
@@ -537,7 +538,8 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
         )
 
     scores = [s["score"] for s in switches_out]
-    global_findings = [f for f in findings if f["switch_id"] is None]
+    # A contract or a warranty about to end is a reminder, not a problem of the network.
+    global_findings = [f for f in findings if f["switch_id"] is None and f["tab"] not in ("assets", "circuits")]
     average = sum(scores) / len(scores) if scores else 0
     shared = min(30, penalty(global_findings, _GLOBAL_PENALTY))
     score = max(0, round(0.7 * average + 0.3 * min(scores) - shared)) if scores else None

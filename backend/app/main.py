@@ -13,7 +13,7 @@ from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import RequestGate, SessionLocal
 from app.models import AutomationSettings, Site, User
-from app.routers import ai, alerts, auth, automation, capacity, dependencies, diagnostics, firewalls, flows, insights, ipam, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, tools, troubleshoot, users, wifi
+from app.routers import ai, alerts, auth, automation, capacity, dependencies, diagnostics, firewalls, flows, history, insights, inventory, ipam, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, tools, troubleshoot, users, wifi
 from app.schema import prepare_database
 from app.syslog.server import start_syslog_servers, writer
 
@@ -121,6 +121,8 @@ app.include_router(capacity.router)
 app.include_router(ai.router)
 app.include_router(wifi.router)
 app.include_router(ipam.router)
+app.include_router(inventory.router)
+app.include_router(history.router)
 
 
 @app.get("/api/health")

@@ -19,6 +19,8 @@
 
 A regra é aplicada na API, não só na tela, e há testes automáticos que conferem todas as rotas.
 
+O [histórico de mudanças](telas.md#histórico-de-mudanças) mostra quem alterou cada cadastro. Senhas, telefones e e-mails nunca são gravados nele.
+
 ## O que a aplicação faz na rede
 - Lê os equipamentos com comandos `show`. Não envia comandos de configuração.
 - Lê os switches também por SNMP, se configurado. Só faz consultas (GET). As senhas ficam cifradas, não voltam para a tela e só são enviadas ao IP para o qual foram digitadas.
@@ -47,7 +49,7 @@ Antes de sair, os dados são trocados por fictícios, como `SWITCH-001` e `198.1
 | :--- | :--- |
 | **Sai trocado** | Nomes de switches, APs, redes Wi-Fi, locais, redes, VLANs, computadores e usuários, IPs, MACs, e-mails, endereços web e toda palavra de log que não seja um termo técnico conhecido |
 | **Sai como está** | Medições, horários, nomes de portas (`Gi1/0/8`), números de VLAN, prefixo de rede (`/24`), aplicações e portas TCP/UDP, fabricante e modelo do switch, e os textos de aviso da própria aplicação |
-| **Nunca sai** | Configurações, senhas, comunidades SNMP, números de série e descrições de portas |
+| **Nunca sai** | Configurações, senhas, comunidades SNMP, números de série, descrições de portas e contatos |
 
 Antes de cada envio, uma conferência procura nomes, IPs, MACs e e-mails que tenham sobrado. Se achar algum, o envio é cancelado e o motivo vai para os Logs.
 

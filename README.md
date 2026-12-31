@@ -34,6 +34,9 @@ Roda no seu servidor, só observa e nunca altera um equipamento.
 | Quando vou precisar de um link maior? | [Capacidade](docs/telas.md#capacidade) |
 | Que AP caiu, e em que porta ele está? | [Wi-Fi](docs/telas.md#wi-fi) |
 | Que IP está livre? Quem usa este aqui? | [Endereços IP](docs/telas.md#endereços-ip) |
+| Onde está este equipamento, e ele ainda tem garantia? | [Equipamentos e racks](docs/telas.md#equipamentos-e-racks) |
+| O link entrega o que foi contratado? Quem eu chamo? | [Circuitos e contatos](docs/telas.md#circuitos-e-contatos) |
+| Quem mudou isto, e quando? | [Histórico de mudanças](docs/telas.md#histórico-de-mudanças) |
 | Em que porta está este equipamento? | [Rastrear IP / MAC](docs/telas.md#rastrear-ip--mac) |
 | O que mudou na configuração do switch? | [Switches](docs/telas.md#switches) |
 | Esta porta está aberta? De quem é este IP? | [Ferramentas](docs/telas.md#ferramentas) |
@@ -104,6 +107,11 @@ Estado dos APs, canais, clientes e a porta do switch de cada um. Quando um AP ca
 Ocupação de cada rede e do DHCP, próximos IPs livres e conflitos. O uso é lido da própria rede; você só dá nome ao que importa.
 
 <img src="docs/images/enderecos-ip.webp" alt="Mapa de uma rede, com IPs em uso, livres e na faixa de DHCP" width="100%">
+
+### Racks, garantias e contratos no mesmo lugar
+Switches, APs e firewalls monitorados entram sozinhos no inventário. Você põe no rack, anota patrimônio e garantia, e o Painel avisa antes de vencer.
+
+<img src="docs/images/racks.webp" alt="Três racks com switches, servidores e nobreaks nas posições" width="100%">
 
 ### Ferramentas do dia a dia
 Teste de portas e ping em vários destinos, certificado TLS, consulta DNS e dono de um IP, sempre a partir do servidor.

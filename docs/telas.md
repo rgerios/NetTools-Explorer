@@ -5,7 +5,8 @@
 As imagens usam o ambiente de demonstração, com nomes e endereços fictícios.
 
 **Monitoramento:** [Painel](#painel) · [Resumo executivo](#resumo-executivo) · [Desempenho](#desempenho) · [Status](#status) · [Diagnóstico](#diagnóstico) · [Tráfego](#tráfego) · [Alertas](#alertas) · [Dependências](#dependências) · [Capacidade](#capacidade) · [Syslogs](#syslogs) · [Ferramentas](#ferramentas)
-**Inventário:** [Switches](#switches) · [Topologia](#topologia) · [Topologia manual](#topologia-manual) · [Wi-Fi](#wi-fi) · [Endereços IP](#endereços-ip) · [VLANs e configurações](#vlans-e-configurações) · [Rastrear IP / MAC](#rastrear-ip--mac)
+**Inventário:** [Switches](#switches) · [Topologia](#topologia) · [Topologia manual](#topologia-manual) · [Wi-Fi](#wi-fi) · [VLANs e configurações](#vlans-e-configurações) · [Rastrear IP / MAC](#rastrear-ip--mac)
+**Documentação:** [Endereços IP](#endereços-ip) · [Equipamentos e racks](#equipamentos-e-racks) · [Circuitos e contatos](#circuitos-e-contatos) · [Histórico de mudanças](#histórico-de-mudanças)
 **Sistema:** [Coleta sFlow](#coleta-sflow) · [Firewalls](#firewalls) · [Notificações](#notificações) · [Automação](#automação) · [Logs da aplicação](#logs-da-aplicação) · [Usuários](#usuários)
 
 ## Entrada e busca rápida
@@ -300,6 +301,17 @@ O IP e o nome vêm da tabela ARP (com SNMP ligado no switch que roteia), do LLDP
 
 ![Caminho entre dois pontos](images/caminho.webp)
 
+## VLANs e configurações
+Onde cada VLAN existe, com aviso de nome diferente ou de VLAN que não passa entre switches.
+
+![VLANs](images/vlans.webp)
+
+Também busca um texto na última configuração de todos os switches e compara dois deles. Para analistas, senhas e chaves ficam ocultas também na busca.
+
+---
+
+# Documentação
+
 ## Endereços IP
 O plano de endereços da rede (IPAM). O uso de cada IP é lido a cada 5 minutos da tabela ARP, do Wi-Fi, do LLDP/CDP, do sFlow e dos equipamentos cadastrados. Nenhuma rede é varrida.
 
@@ -321,12 +333,36 @@ Abra uma rede para ver o mapa, os próximos IPs livres e a lista com switch e po
 
 Rede ou DHCP quase cheio e conflitos também aparecem no Painel. Os percentuais e prazos ficam em **Limites**.
 
-## VLANs e configurações
-Onde cada VLAN existe, com aviso de nome diferente ou de VLAN que não passa entre switches.
+## Equipamentos e racks
+A lista do que existe, com lugar, patrimônio e garantia. Switches, APs e firewalls monitorados entram sozinhos e mantêm nome, modelo e número de série atualizados. O resto você cadastra: servidores, nobreaks, patch panels.
 
-![VLANs](images/vlans.webp)
+![Equipamentos](images/equipamentos.webp)
 
-Também busca um texto na última configuração de todos os switches e compara dois deles. Para analistas, senhas e chaves ficam ocultas também na busca.
+- Se o **número de série** de um switch mudar, a tela e o Painel avisam: a garantia escrita pode ser do equipamento antigo.
+- **Garantia vencendo** e **equipamento em uso sem suporte** aparecem no Painel, sem baixar a nota de saúde da rede. O prazo do aviso fica em **Prazos**.
+- **Anotar serviço** registra o que foi feito com as mãos, como a troca de uma fonte.
+
+Em **Racks**, clique em uma posição livre para colocar um equipamento. Dois equipamentos não ocupam a mesma posição, e a barra à esquerda mostra se o monitorado está no ar.
+
+![Racks](images/racks.webp)
+
+## Circuitos e contatos
+Links de operadora: número do circuito, velocidade, valor, fim do contrato e suporte.
+
+![Circuitos](images/circuitos.webp)
+
+- Informe a **interface** onde o link chega para comparar o contratado com o uso medido por sFlow.
+- Informe um **destino de ping** que só responda por aquele link para ver quanto do tempo ele respondeu.
+- **Contatos** guarda quem chamar. São dados pessoais: cadastre só o necessário.
+
+## Histórico de mudanças
+Quem cadastrou, alterou ou removeu, com o valor antes e depois. Junta também as anotações de serviço.
+
+![Histórico](images/historico.webp)
+
+- Senhas, telefones e e-mails aparecem só como "alterado".
+- Mudanças em usuários, canais de aviso e chaves de IA são visíveis só para administradores.
+- A configuração dos switches tem histórico próprio, em [Switches](#versões-da-configuração).
 
 ---
 

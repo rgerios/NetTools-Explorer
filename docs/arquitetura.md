@@ -48,6 +48,7 @@ backend/app/
   notify/         canais de aviso
   wifi/           leitura do controlador UniFi, porta de cada AP e avisos
   ipam/           redes, quem usa cada IP, conflitos e espaço livre
+  inventory/      equipamentos, racks, circuitos e histórico de mudanças
   ai/             perguntas à IA: mascaramento, consultas e serviços
   reports/        resumo e PDF
   tools/          portas, DNS e WHOIS
@@ -60,7 +61,7 @@ frontend/src/     telas em React, gráficos em SVG próprios
 **Novo firewall:** crie um adaptador em `backend/app/firewall/adapters.py`.
 
 ## Banco
-As tabelas são criadas na subida. Colunas novas em tabelas existentes são declaradas em `backend/app/schema.py`.
+As tabelas são criadas na subida. O histórico de mudanças é gravado por um evento do SQLAlchemy (`backend/app/inventory/history.py`): uma tabela nova que as pessoas editam precisa entrar em `AUDITED`. Colunas novas em tabelas existentes são declaradas em `backend/app/schema.py`.
 
 ## Desenvolvimento
 Suba o banco e a API:

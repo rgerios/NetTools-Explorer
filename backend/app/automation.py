@@ -19,6 +19,7 @@ from app.detection.security import run_security
 from app.flows.inventory import sync_interfaces
 from app.flows.names import resolve_hosts
 from app.flows.rollup import run_rollups
+from app.inventory.assets import run_inventory
 from app.ipam.sightings import run_sightings
 from app.models import (
     AppLog,
@@ -277,6 +278,7 @@ async def wifi_loop() -> None:
 async def ipam_loop() -> None:
     async def step():
         await asyncio.to_thread(run_sightings)
+        await asyncio.to_thread(run_inventory)
         await asyncio.sleep(IPAM_SECONDS)
 
     await _repeat("ipam", step)

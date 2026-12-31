@@ -13,6 +13,10 @@ from app.crypto import encrypt_secret
 from app.capacity.days import get_settings as capacity_settings
 from app.models import (
     ArpEntry,
+    Asset,
+    ChangeLog,
+    Circuit,
+    Contact,
     DetectionSettings,
     Firewall,
     FirewallLog,
@@ -30,6 +34,7 @@ from app.models import (
     ManualTopologyNode,
     PingSample,
     PingTarget,
+    Rack,
     RollupState,
     SflowExporter,
     SflowExporterHour,
@@ -309,6 +314,44 @@ def _add_ipam(db: Session, rng: random.Random, by_name: dict[str, Switch], now: 
             seen(f"10.20.99.{n + 1}", 99)
         if n:
             db.add(IpAddress(ip=f"10.20.99.{n + 1}", name=name, status=status, owner="Infraestrutura"))
+
+
+def _add_inventory(db: Session, by_name: dict[str, Switch], now: datetime) -> None:
+    """Racks, what is in them and the links of two operators, one with the contract about to end."""
+    from app.inventory.assets import sync_assets
+
+    db.flush()
+    sync_assets(db)
+    today = now.date()
+    day = lambda n: today + timedelta(days=n)  # noqa: E731
+    hosp, clin = by_name["SW-HOSP-CORE-01"].site_id, by_name["SW-CLIN-DIST-01"].site_id
+    cpd, floor, clinic = Rack(name="CPD, rack 1", site_id=hosp, room="CPD", u_height=42), Rack(name="Rack do 2º andar", site_id=hosp, room="Sala técnica 2A", u_height=16), Rack(name="Rack da clínica", site_id=clin, room="Recepção", u_height=12)
+    db.add_all([cpd, floor, clinic])
+    db.flush()
+    where = {"SW-HOSP-CORE-01": (cpd, 38, 700, None), "SW-HOSP-DIST-01": (cpd, 36, 45, None), "SW-HOSP-ACC-01": (floor, 12, -200, -60), "SW-HOSP-ACC-02": (floor, 10, 30, -60), "SW-CLIN-DIST-01": (clinic, 9, 400, None), "SW-CLIN-ACC-02": (clinic, 7, 400, None)}
+    for n, (name, (rack, position, warranty, support)) in enumerate(where.items(), 1):
+        a = db.query(Asset).filter_by(switch_id=by_name[name].id).one()
+        a.rack_id, a.position, a.asset_tag, a.warranty_until, a.support_until, a.supplier = rack.id, position, f"PAT-{n:04d}", day(warranty), day(support) if support else None, "Integradora Exemplo"
+    for kind, name, maker, model, rack, position, height, face, warranty in (
+        ("dio", "DIO backbone", None, "24 fibras", cpd, 42, 1, "front", None), ("patch-panel", "Patch panel A", None, "24 portas Cat6", cpd, 40, 1, "front", None), ("pdu", "Régua 1", None, "12 tomadas", cpd, 40, 1, "rear", None),
+        ("router", "Roteador da operadora", None, None, cpd, 34, 1, "both", None), ("server", "SRV-VM-01", "Dell", "PowerEdge R750", cpd, 24, 2, "both", 20), ("server", "SRV-VM-02", "Dell", "PowerEdge R750", cpd, 22, 2, "both", 900),
+        ("storage", "STG-01", "Dell", "ME5024", cpd, 19, 2, "both", 900), ("ups", "Nobreak CPD", "APC", "SRT 10 kVA", cpd, 1, 6, "both", 250), ("patch-panel", "Patch panel 2A", None, "24 portas Cat6", floor, 14, 1, "front", None),
+        ("ups", "Nobreak 2A", "APC", "SMT 1500", floor, 1, 2, "both", -30), ("patch-panel", "Patch panel clínica", None, "24 portas Cat6", clinic, 11, 1, "front", None),
+    ):
+        db.add(Asset(kind=kind, name=name, manufacturer=maker, model=model, rack_id=rack.id, site_id=rack.site_id, position=position, u_height=height, face=face, status="active", warranty_until=day(warranty) if warranty else None))
+    db.add(Asset(kind="switch", name="Switch reserva", manufacturer="Cisco", model="Catalyst 2960X-24PS", serial="DEMO-RESERVA", asset_tag="PAT-0050", status="stock", site_id=hosp, u_height=1, face="both"))
+    edge = {i.agent_ip: i.id for i in db.query(SflowInterface).filter(SflowInterface.if_index == 1)}
+    ping = {t.name: t.id for t in db.query(PingTarget)}
+    main = Circuit(provider="Operadora A", cid="IPD-000123", kind="internet", site_id=hosp, down_mbps=500, up_mbps=500, monthly_cost=2890, contract_until=day(40), public_ips="203.0.113.8/29", support="0800 000 0000, cliente 4455",
+                   interface_id=edge.get(by_name["SW-HOSP-ACC-01"].ip_address), ping_target_id=ping.get("Internet (operadora)"))
+    db.add_all([main, Circuit(provider="Operadora B", cid="MPLS-7788", kind="mpls", site_id=clin, down_mbps=250, up_mbps=250, monthly_cost=1450, contract_until=day(420), interface_id=edge.get(by_name["SW-CLIN-ACC-02"].ip_address), ping_target_id=ping.get("Filial Norte (VPN)")),
+                Circuit(provider="Operadora B", cid="LTE-0099", kind="mobile", status="planned", site_id=hosp, down_mbps=50, up_mbps=20)])
+    db.flush()
+    db.add_all([Contact(name="Plantão da operadora", role="Suporte 24 horas", company="Operadora A", phone="0800 000 0000", circuit_id=main.id), Contact(name="Manutenção predial", role="Energia e ar-condicionado", phone="(11) 5555-0100", email="predial@example.com", site_id=hosp)])
+    ups = db.query(Asset).filter_by(name="Nobreak CPD").one()
+    acc = db.query(Asset).filter_by(switch_id=by_name["SW-HOSP-ACC-02"].id).one()
+    for hours, action, asset, changes, note in ((74, "note", ups, None, "Troca preventiva das baterias. Teste de carga por 10 minutos, sem falha."), (50, "update", acc, {"rack_id": [None, "Rack do 2º andar"], "position": [None, 10]}, None), (5, "note", acc, None, "Trocado o cabo do uplink, que estava com mau contato.")):
+        db.add(ChangeLog(at=now - timedelta(hours=hours), username="admin", action=action, kind="asset", object_id=asset.id, label=asset.name, changes=changes, note=note))
 
 
 def _add_configs(db: Session, sw: Switch, now: datetime) -> None:
@@ -664,6 +707,7 @@ def seed_demo(db: Session) -> None:
     _add_sflow_health(db, rng, by_name, now)
     _add_wifi(db, rng, by_name, now)
     _add_ipam(db, random.Random(7), by_name, now)
+    _add_inventory(db, by_name, now)
 
     diagram = ManualTopology(name="Topologia Geral (Demo)")
     db.add(diagram)

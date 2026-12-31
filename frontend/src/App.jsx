@@ -11,8 +11,9 @@ import {
   Crown,
   Stethoscope,
   Wrench,
-  Cable,
   GitBranch,
+  Boxes,
+  Cable,
   Hash,
   History,
   KeyRound,
@@ -81,6 +82,9 @@ import TopologyView from './TopologyView';
 import UsersView from './UsersView';
 import WifiView from './WifiView';
 import IpamView from './IpamView';
+import AssetsView from './AssetsView';
+import CircuitsView from './CircuitsView';
+import HistoryView from './HistoryView';
 import { ErrorBoundary } from './ErrorBoundary';
 import { errorText } from './errors';
 import { AmbientBackground, useEffectsPreference } from './effects';
@@ -827,10 +831,18 @@ export default function App() {
         { id: 'switches', label: 'Switches', icon: Server },
         { id: 'vlans-configs', label: 'VLANs & Configs', icon: Layers },
         { id: 'macs', label: 'Rastrear IP / MAC', icon: Search },
-        { id: 'ipam', label: 'Endereços IP', icon: Hash },
         { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
         { id: 'topology', label: 'Topologia', icon: GitBranch },
         { id: 'manual-topology', label: 'Topologia manual', icon: Map },
+      ],
+    },
+    {
+      title: 'Documentação',
+      items: [
+        { id: 'ipam', label: 'Endereços IP', icon: Hash },
+        { id: 'assets', label: 'Equipamentos e racks', icon: Boxes },
+        { id: 'circuits', label: 'Circuitos e contatos', icon: Cable },
+        { id: 'history', label: 'Histórico de mudanças', icon: History },
       ],
     },
     {
@@ -958,6 +970,9 @@ export default function App() {
         <div className="max-w-[1680px] mx-auto">
         <ErrorBoundary key={tab}>
         {tab === 'ipam' && <IpamView authFetch={authFetch} isAdmin={isAdmin} onOpenPort={openSwitchPort} pushToast={pushToast} />}
+        {tab === 'assets' && <AssetsView authFetch={authFetch} isAdmin={isAdmin} onOpenSwitch={openSwitch} pushToast={pushToast} />}
+        {tab === 'circuits' && <CircuitsView authFetch={authFetch} isAdmin={isAdmin} pushToast={pushToast} />}
+        {tab === 'history' && <HistoryView authFetch={authFetch} isAdmin={isAdmin} />}
         {tab === 'status' && <StatusView summary={statusSummary} sites={sites} lastPoll={lastPoll} polling={pollingActive} onPolling={setPollingActive} onRefresh={fetchStatusSummary} />}
 
         {tab === 'briefing' && (

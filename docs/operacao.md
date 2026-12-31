@@ -103,6 +103,7 @@ Ajustável em **Sistema > Automação**.
 | Logs de firewall | 30 dias |
 | Dependências | 180 dias |
 | Quem usou cada IP | 365 dias, em **Endereços IP > Limites** |
+| Histórico de mudanças | 730 dias, em **Equipamentos e racks > Prazos** |
 | Perguntas à IA | 30 dias, em **Perguntar à IA > Configuração** |
 
 Os logs dos contêineres são limitados a 30 MB cada.
