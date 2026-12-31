@@ -6,7 +6,7 @@ import { BTN, PageHeader, Panel } from './ui';
 const KINDS = {
   switch: 'Switch', site: 'Localidade', network: 'Rede', range: 'Faixa de IP', address: 'Endereço IP', rack: 'Rack', asset: 'Equipamento', circuit: 'Circuito', contact: 'Contato', firewall: 'Firewall',
   wifi: 'Controlador Wi-Fi', target: 'Destino de ping', policy: 'Regra de política', 'app-rule': 'Aplicação', exception: 'Exceção de segurança', calendar: 'Calendário', user: 'Usuário', channel: 'Canal de aviso',
-  silence: 'Silêncio', settings: 'Configuração', 'ai-key': 'Chave de IA', note: 'Anotação',
+  silence: 'Silêncio', settings: 'Configuração', 'ai-key': 'Chave de IA', server: 'Servidor', 'server-source': 'Fonte de servidores', credential: 'Credencial', note: 'Anotação',
 };
 const ACTION = { create: 'cadastrou', update: 'alterou', delete: 'removeu', note: 'anotou' };
 const FIELD = {
@@ -16,17 +16,18 @@ const FIELD = {
   public_ips: 'IPs públicos', support: 'suporte', interface_id: 'interface', ping_target_id: 'destino de ping', role: 'função', company: 'empresa', phone: 'telefone', email: 'e-mail', circuit_id: 'circuito', username: 'usuário', password: 'senha', password_hash: 'senha',
   enable_secret: 'senha de enable', vendor: 'fabricante', protocol: 'protocolo', port: 'porta', address: 'endereço', enabled: 'ligado', color: 'cor', host: 'servidor', secret: 'dados de envio', api_key: 'chave', snmp_version: 'versão do SNMP', snmp_community: 'community SNMP',
   snmp_auth_password: 'senha SNMP', snmp_priv_password: 'senha de criptografia SNMP', switch_id: 'switch', expiry_days: 'aviso antes de vencer (dias)', history_days: 'histórico (dias)', active_days: 'em uso (dias)', warning_pct: 'aviso (%)', critical_pct: 'crítico (%)',
+  application: 'aplicação', sectors: 'setores', environment: 'ambiente', criticality: 'criticidade', credential_id: 'credencial', device: 'o que é', options: 'opções', fingerprint: 'certificado ou chave', machine_id: 'servidor',
 };
 const VALUE = {
   active: 'em uso', reserved: 'reservado', deprecated: 'desativado', container: 'agrupa outras', stock: 'em estoque', maintenance: 'em manutenção', retired: 'baixado', planned: 'planejado', cancelled: 'cancelado', both: 'frente e trás', front: 'frente', rear: 'trás',
   admin: 'administrador', analyst: 'analista', dhcp: 'DHCP', firewall: 'firewall', ap: 'access point', router: 'roteador', server: 'servidor', ups: 'nobreak', pdu: 'régua de energia', 'patch-panel': 'patch panel', dio: 'DIO', other: 'outro',
-  internet: 'internet', mpls: 'MPLS', l2: 'ponto a ponto', mobile: 'rede móvel',
+  internet: 'internet', mpls: 'MPLS', l2: 'ponto a ponto', mobile: 'rede móvel', production: 'produção', staging: 'homologação', development: 'desenvolvimento', high: 'alta', medium: 'média', low: 'baixa', linux: 'Linux', proxmox: 'Proxmox', vcenter: 'vCenter', esxi: 'ESXi', redfish: 'iDRAC, iLO ou outra placa', snmp: 'SNMP', ssh: 'SSH', vmware: 'VMware', storage: 'storage', windows: 'Windows',
 };
 const show = (field, v) => {
   if (v === null || v === undefined) return 'vazio';
   if (typeof v === 'boolean') return v ? 'sim' : 'não';
   if (/^\d{4}-\d\d-\d\d$/.test(v)) return v.split('-').reverse().join('/');
-  return ['status', 'face', 'role', 'kind'].includes(field) && VALUE[v] ? VALUE[v] : String(v);
+  return ['status', 'face', 'role', 'kind', 'environment', 'criticality', 'device'].includes(field) && VALUE[v] ? VALUE[v] : String(v);
 };
 
 function Change({ field, pair: [before, after], action }) {
@@ -90,7 +91,7 @@ export default function HistoryView({ authFetch, isAdmin }) {
   const [kind, setKind] = useState('');
   const [action, setAction] = useState('');
   const query = new URLSearchParams(Object.entries({ q: q.trim(), kind, action }).filter(([, v]) => v)).toString();
-  const kinds = Object.entries(KINDS).filter(([k]) => isAdmin || !['user', 'channel', 'ai-key'].includes(k));
+  const kinds = Object.entries(KINDS).filter(([k]) => isAdmin || !['user', 'channel', 'ai-key', 'credential'].includes(k));
   return (
     <div className="space-y-5 animate-view">
       <PageHeader icon={History} title="Histórico de mudanças" subtitle="Quem mudou o quê na aplicação, e o que foi anotado sobre a rede" />

@@ -294,6 +294,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
     from app.flows.monitoring import sflow_findings
     from app.inventory.assets import inventory_findings
     from app.ipam.health import ipam_findings
+    from app.servers.view import server_findings
     from app.wifi.health import wifi_findings
 
     limits = diagnostic_settings(db)
@@ -487,7 +488,7 @@ def build_environment_overview(db: Session, hours: int = 24) -> dict[str, Any]:
                 "Revise o diff da configuração desse dia.", snap.switch_id)
 
     network, covered = run_checks(db, now, since, limits)
-    for f in alert_findings(db) + sflow_findings(db, now) + wifi_findings(db, now) + ipam_findings(db, now) + inventory_findings(db) + network:
+    for f in alert_findings(db) + sflow_findings(db, now) + wifi_findings(db, now) + ipam_findings(db, now) + inventory_findings(db) + server_findings(db, now) + network:
         add(f["severity"], f["category"], f["title"], f["detail"], f["action"], f.get("switch_id"), f.get("tab", "flows"))
         findings[-1]["ip"] = f.get("ip")
 

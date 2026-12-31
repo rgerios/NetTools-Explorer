@@ -45,6 +45,7 @@ _COLUMNS = (
     ("alerts", "kind VARCHAR(24) NOT NULL DEFAULT 'traffic'"),
     ("alerts", "subject VARCHAR(45)"),
     ("alerts", "last_seen_at TIMESTAMP"),
+    ("assets", "machine_id INTEGER UNIQUE REFERENCES machines(id) ON DELETE SET NULL"),
     ("flow_records", "to_service BOOLEAN"),
     ("flow_records", "output_if BIGINT"),
     ("flow_records", "tcp_flags INTEGER"),

@@ -174,7 +174,7 @@ export default function AssetsView({ authFetch, isAdmin, onOpenSwitch, pushToast
           <div className={opened ? 'grid grid-cols-1 xl:grid-cols-3 gap-5 items-start' : ''}>
             {opened && <div className="xl:order-2">{panel}</div>}
             <Panel
-              title={`Equipamentos: ${shown.length}`} className={opened ? 'xl:col-span-2' : ''} hint="Switches, APs e firewalls monitorados entram sozinhos nesta lista."
+              title={`Equipamentos: ${shown.length}`} className={opened ? 'xl:col-span-2' : ''} hint="Switches, APs, firewalls e servidores físicos monitorados entram sozinhos nesta lista."
               action={
                 <div className="flex flex-wrap gap-2">
                   <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nome, série ou patrimônio" aria-label="Filtrar equipamentos" className={`${INPUT} w-52`} />

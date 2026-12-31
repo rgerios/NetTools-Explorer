@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# deploy.sh - Installer/deployer for NetTools Explorer via Docker Compose.
+# deploy.sh - Installer/deployer for DCTools - Overview via Docker Compose.
 #
 # Covers every prerequisite: if Docker (and Compose) aren't installed, this
 # script installs them for you (official get.docker.com script on Linux,
@@ -566,7 +566,7 @@ do_up() {
   prune_backups
 
   echo
-  echo -e "${BOLD}NetTools Explorer está no ar.${NC}"
+  echo -e "${BOLD}DCTools - Overview está no ar.${NC}"
   echo
   echo "  Frontend:  https://localhost:$(env_value "$ENV_FILE" HTTPS_PORT 443)  (aviso de certificado autoassinado é esperado)"
   echo "             http://localhost:$(env_value "$ENV_FILE" HTTP_PORT 3000)  (sem TLS, redireciona para https)"

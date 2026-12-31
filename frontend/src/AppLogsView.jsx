@@ -35,7 +35,7 @@ export default function AppLogsView({ authFetch }) {
 
   return (
     <div className="space-y-4 animate-view">
-      <PageHeader icon={ScrollText} title="Logs da aplicação" subtitle="Coletas, capturas e tarefas executadas pelo NetTools" />
+      <PageHeader icon={ScrollText} title="Logs da aplicação" subtitle="Coletas, capturas e tarefas executadas pelo DCTools" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           {['', 'error', 'warning', 'info'].map((lvl) => (

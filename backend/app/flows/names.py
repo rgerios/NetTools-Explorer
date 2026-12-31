@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.flows.inventory import NetworkNames
-from app.models import AppRule, DnsSettings, FlowRecord, HostName, IpAddress, Switch, SwitchPort
+from app.models import AppRule, DnsSettings, FlowRecord, HostName, IpAddress, Machine, Switch, SwitchPort
 
 logger = logging.getLogger(__name__)
 
@@ -92,11 +92,12 @@ class AppNames:
 
 def host_names(db: Session, ips: Iterable[str]) -> dict[str, str]:
     """Best name known of each IP: registered host or address, switch, neighbour seen by
-    LLDP or CDP, and then reverse DNS."""
+    LLDP or CDP, server or virtual machine, and then reverse DNS."""
     ips = {ip for ip in ips if ip and ip != "outros"}
     if not ips:
         return {}
     names = {h.ip: h.name for h in db.query(HostName).filter(HostName.ip.in_(ips), HostName.name.isnot(None))}
+    names |= {ip: name for name, own in db.query(Machine.name, Machine.ips).filter(Machine.gone_at.is_(None)).order_by(Machine.same_as_id.isnot(None).desc()) for ip in own if ip in ips}
     names |= {
         ip: name
         for ip, name in db.query(SwitchPort.connected_device_ip, SwitchPort.connected_device_name).filter(

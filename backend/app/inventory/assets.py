@@ -8,14 +8,14 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.firewall.adapters import ADAPTERS
 from app.inventory.history import record
-from app.models import Asset, ChangeLog, Circuit, Firewall, InventorySettings, Rack, Site, Switch, WifiAp
+from app.models import Asset, ChangeLog, Circuit, Firewall, InventorySettings, Machine, Rack, Site, Switch, WifiAp
 
 KINDS = {
     "switch": "Switch", "firewall": "Firewall", "ap": "Access point", "router": "Roteador", "server": "Servidor", "storage": "Storage", "ups": "Nobreak",
     "pdu": "Régua de energia", "patch-panel": "Patch panel", "dio": "DIO", "other": "Outro",
 }
 MAKERS = {"cisco": "Cisco", "dell": "Dell", "hp": "HPE", "aruba": "Aruba", "huawei": "Huawei", "juniper": "Juniper", "extreme": "Extreme"}  # by the start of the vendor of the profile
-LINKS = ("switch_id", "ap_id", "firewall_id")
+LINKS = ("switch_id", "ap_id", "firewall_id", "machine_id")
 SHOWN = 4
 
 
@@ -46,16 +46,43 @@ def _sources(db: Session) -> dict[tuple[str, int], tuple[str, dict[str, Any], Op
         out["ap_id", ap.id] = "ap", {"name": ap.name, "manufacturer": "Ubiquiti", "model": ap.model}, where.get(ap.switch_id)
     for fw in db.query(Firewall).filter(Firewall.authorized.is_(True)):
         out["firewall_id", fw.id] = "firewall", {"name": fw.name, "manufacturer": ADAPTERS[fw.vendor].label if fw.vendor in ADAPTERS else None, "serial": fw.serial}, None
+    # Only what takes space in the room: a virtual machine is not equipment.
+    from app.servers.view import Fleet
+
+    for m in Fleet(db).machines():
+        if m["gone_at"] is None and not m["virtual"] and (m["kind"] in ("host", "ups", "storage") or m["model"] and m["serial"]):
+            kind = m["kind"] if m["kind"] in ("ups", "storage") else "server"
+            out["machine_id", m["id"]] = kind, {"name": m["name"][:120], "manufacturer": m["manufacturer"], "model": m["model"], "serial": m["serial"]}, None
     return out
+
+
+def _follow_machines(db: Session) -> None:
+    """The same server may now be named by another source."""
+    linked = {a.machine_id: a for a in db.query(Asset).filter(Asset.machine_id.isnot(None))}
+    for m in db.query(Machine).filter(Machine.id.in_(list(linked)), Machine.same_as_id.isnot(None)):
+        if m.same_as_id not in linked:
+            linked[m.id].machine_id = m.same_as_id
+    db.flush()
+
+
+def _typed(db: Session, kind: str, source: dict[str, Any]) -> Optional[Asset]:
+    """The server that somebody had already written down, instead of a second one."""
+    free = [a for a in db.query(Asset).filter(Asset.kind == kind) if not any(getattr(a, link) for link in LINKS)]
+    same = lambda a, f: bool(source.get(f)) and (getattr(a, f) or "").strip().lower() == source[f].lower()  # noqa: E731
+    found = [a for a in free if same(a, "serial")] or [a for a in free if same(a, "name") and not (a.serial and source.get("serial"))]
+    return found[0] if len(found) == 1 else None
 
 
 def sync_assets(db: Session) -> int:
     """Monitored equipment enters the list by itself. One that is no longer
     monitored stays, without the link: the box still exists somewhere."""
+    _follow_machines(db)
     known = {(link, getattr(a, link)): a for a in db.query(Asset) for link in LINKS if getattr(a, link)}
     added = 0
     for key, (kind, source, site_id) in _sources(db).items():
         asset = known.get(key)
+        if asset is None and key[0] == "machine_id" and (asset := _typed(db, kind, source)):
+            asset.machine_id = key[1]
         if asset is None:
             asset = Asset(kind=kind, name=source["name"], site_id=site_id, status="active", u_height=1, face="both", **{key[0]: key[1]})
             db.add(asset)
@@ -109,7 +136,7 @@ def _deadline(day: Optional[date], today: date, days: int) -> Optional[str]:
 def asset_out(a: Asset, states: dict[tuple[str, int], str], today: date, days: int) -> dict[str, Any]:
     link = next(((f, getattr(a, f)) for f in LINKS if getattr(a, f)), None)
     fields = ("id", "kind", "name", "manufacturer", "model", "serial", "replaced_serial", "asset_tag", "status", "site_id", "rack_id", "position", "u_height", "face",
-              "purchase_date", "warranty_until", "support_until", "supplier", "notes", "switch_id")
+              "purchase_date", "warranty_until", "support_until", "supplier", "notes", "switch_id", "machine_id")
     return {f: getattr(a, f) for f in fields} | {
         "monitored": link is not None, "live": states.get(link) if link else None,
         "warranty": _deadline(a.warranty_until, today, days), "support": _deadline(a.support_until, today, days),
@@ -119,6 +146,7 @@ def asset_out(a: Asset, states: dict[tuple[str, int], str], today: date, days: i
 def inventory(db: Session, today: Optional[date] = None) -> dict[str, Any]:
     today, s = today or date.today(), get_settings(db)
     states = {("switch_id", i): x for i, x in db.query(Switch.id, Switch.status)} | {("ap_id", i): x for i, x in db.query(WifiAp.id, WifiAp.state)}
+    states |= {("machine_id", i): {"on": "online", "maintenance": "online", "off": "offline"}.get(x, "unknown") for i, x in db.query(Machine.id, Machine.state)}
     assets = [asset_out(a, states, today, s.expiry_days) for a in db.query(Asset).order_by(Asset.name, Asset.id)]
     racks = []
     for r in db.query(Rack).order_by(Rack.name):

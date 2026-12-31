@@ -1232,6 +1232,7 @@ class Asset(Base):
     switch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("switches.id", ondelete="SET NULL"), unique=True, nullable=True)
     ap_id: Mapped[Optional[int]] = mapped_column(ForeignKey("wifi_aps.id", ondelete="SET NULL"), unique=True, nullable=True)
     firewall_id: Mapped[Optional[int]] = mapped_column(ForeignKey("firewalls.id", ondelete="SET NULL"), unique=True, nullable=True)
+    machine_id: Mapped[Optional[int]] = mapped_column(ForeignKey("machines.id", ondelete="SET NULL"), unique=True, nullable=True)
     manufacturer: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     model: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     serial: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
@@ -1310,3 +1311,177 @@ class ChangeLog(Base):
     label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     changes: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # {field: [before, after]}
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class ServerCredential(Base):
+    """A read-only user or community, used by sources and by scans."""
+
+    __tablename__ = "server_credentials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))  # ssh | snmp | redfish | vmware | proxmox
+    username: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    secret: Mapped[str] = mapped_column(Text)  # encrypted JSON: password, auth_password, priv_password
+    options: Mapped[dict] = mapped_column(JSON, default=dict)  # SNMP: version and protocols
+
+
+class ServerSource(Base):
+    """Where servers are read from: a vCenter, a Proxmox, or one server itself."""
+
+    __tablename__ = "server_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))  # see app.servers.sync.READERS
+    host: Mapped[str] = mapped_column(String(255))
+    port: Mapped[int] = mapped_column(Integer)
+    credential_id: Mapped[int] = mapped_column(ForeignKey("server_credentials.id"))
+    device: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)  # SNMP: server | ups | storage
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    fingerprint: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # SHA-256 of the certificate or SSH key
+    version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    read_only: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)  # the login was refused
+    last_try_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_ok_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+
+
+class Machine(Base):
+    """What one source says of one server, virtual machine, UPS or storage.
+    The same server read in two ways has two rows, joined by same_as_id."""
+
+    __tablename__ = "machines"
+    __table_args__ = (UniqueConstraint("source_id", "key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("server_sources.id", ondelete="CASCADE"), index=True)
+    same_as_id: Mapped[Optional[int]] = mapped_column(ForeignKey("machines.id", ondelete="SET NULL"), nullable=True, index=True)
+    key: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(16))  # host | vm | container | server | ups | storage
+    name: Mapped[str] = mapped_column(String(120))
+    state: Mapped[str] = mapped_column(String(16))  # on | off | suspended | maintenance | unknown
+    parent_key: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    cluster: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    hostname: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    os: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    kernel: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    virtual: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    manufacturer: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    serial: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    uuid: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    cpu_model: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    cpu_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cpu_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+    mem_total: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    mem_used: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    uptime: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    health: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    annotation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    guest_tools: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    macs: Mapped[list] = mapped_column(JSON, default=list)
+    ips: Mapped[list] = mapped_column(JSON, default=list)
+    disks: Mapped[list] = mapped_column(JSON, default=list)
+    services: Mapped[list] = mapped_column(JSON, default=list)
+    ports: Mapped[list] = mapped_column(JSON, default=list)
+    programs: Mapped[list] = mapped_column(JSON, default=list)
+    snapshots: Mapped[list] = mapped_column(JSON, default=list)
+    parts: Mapped[list] = mapped_column(JSON, default=list)
+    power: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    gone_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # the source no longer has it
+
+
+class MachineInfo(Base):
+    """What people write about a server."""
+
+    __tablename__ = "machine_info"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), unique=True)
+    application: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    owner: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    sectors: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    environment: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    criticality: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class MachineSample(Base):
+    __tablename__ = "machine_samples"
+    __table_args__ = (Index("ix_machine_samples_machine_time", "machine_id", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    cpu_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+    mem_pct: Mapped[Optional[float]] = mapped_column(nullable=True)
+    disk_pct: Mapped[Optional[float]] = mapped_column(nullable=True)  # the fullest one
+
+
+class Datastore(Base):
+    __tablename__ = "datastores"
+    __table_args__ = (UniqueConstraint("source_id", "key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("server_sources.id", ondelete="CASCADE"))
+    key: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    total: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    used: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    shared: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    available: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+
+
+class ServerSettings(Base):
+    __tablename__ = "server_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    interval_minutes: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    cpu_pct: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
+    mem_pct: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
+    disk_warn_pct: Mapped[int] = mapped_column(Integer, default=85, server_default="85")
+    disk_critical_pct: Mapped[int] = mapped_column(Integer, default=95, server_default="95")
+    snapshot_days: Mapped[int] = mapped_column(Integer, default=7, server_default="7")
+    gone_days: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    eol_days: Mapped[int] = mapped_column(Integer, default=180, server_default="180")
+
+
+class ServerScan(Base):
+    """One search for servers in the network, asked by a person."""
+
+    __tablename__ = "server_scans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_by: Mapped[str] = mapped_column(String(64))
+    targets: Mapped[str] = mapped_column(String(500))
+    credential_ids: Mapped[list] = mapped_column(JSON)
+    max_refusals: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running | done | cancelled | failed
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    done: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class ServerScanHit(Base):
+    __tablename__ = "server_scan_hits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("server_scans.id", ondelete="CASCADE"), index=True)
+    host: Mapped[str] = mapped_column(String(45))
+    kind: Mapped[str] = mapped_column(String(16))
+    port: Mapped[int] = mapped_column(Integer)
+    credential_id: Mapped[Optional[int]] = mapped_column(ForeignKey("server_credentials.id", ondelete="SET NULL"), nullable=True)
+    status: Mapped[str] = mapped_column(String(16))  # found | refused | untried | error | known
+    device: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    fingerprint: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    os: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(250), nullable=True)
+    detail: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)

@@ -25,6 +25,7 @@ def db(monkeypatch):
     from app.inventory import assets
     from app.ipam import sightings
     from app.notify import service as notify
+    from app.servers import scan, sync as servers
     from app.syslog import server as syslog
     from app.wifi import sync as wifi
 
@@ -34,7 +35,7 @@ def db(monkeypatch):
     schema.prepare_database()
     schema.prepare_database()  # runs at every start
     make = sessionmaker(bind=engine, autoflush=False)
-    for module in (collector, rollup, anomaly, names, security, firewall, cloud, days, dependencies, notify, applog, reset_admin, syslog, ai, wifi, sightings, assets):
+    for module in (collector, rollup, anomaly, names, security, firewall, cloud, days, dependencies, notify, applog, reset_admin, syslog, ai, wifi, sightings, assets, servers, scan):
         monkeypatch.setattr(module, "SessionLocal", make)
     session = make()
     yield session

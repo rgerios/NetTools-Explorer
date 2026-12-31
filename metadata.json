@@ -1,5 +1,5 @@
 {
-  "name": "NetTools Explorer",
-  "description": "Inventário de switches, topologia, tráfego sFlow, syslog, ping, alertas e diagnóstico de rede em um só lugar.",
+  "name": "DCTools - Overview",
+  "description": "Inventário de rede e servidores, topologia, tráfego sFlow, syslog, ping, alertas e diagnóstico de rede em um só lugar.",
   "requestFramePermissions": []
 }

@@ -10,7 +10,7 @@ const STATE = {
   reserved: ['Reservado', 'var(--viz-4)'],
   gone: ['Livre, já foi usado', 'var(--viz-neutral)'],
 };
-const SOURCE = { arp: 'tabela ARP', wifi: 'Wi-Fi', neighbor: 'LLDP/CDP', switch: 'switch cadastrado', firewall: 'firewall', ping: 'ping', flow: 'tráfego sFlow' };
+const SOURCE = { arp: 'tabela ARP', wifi: 'Wi-Fi', neighbor: 'LLDP/CDP', switch: 'switch cadastrado', firewall: 'firewall', ping: 'ping', flow: 'tráfego sFlow', server: 'servidores e VMs' };
 const NET_STATUS = [{ value: 'active', label: 'Em uso' }, { value: 'reserved', label: 'Reservada' }, { value: 'deprecated', label: 'Desativada' }, { value: 'container', label: 'Só agrupa outras redes' }];
 const IP_STATUS = [{ value: 'active', label: 'Ativo' }, { value: 'reserved', label: 'Reservado' }, { value: 'deprecated', label: 'Desativado' }];
 const n = (v) => (v == null ? 'muitos' : formatNumber(v, 0));

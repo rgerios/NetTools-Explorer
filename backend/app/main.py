@@ -7,14 +7,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth import hash_password
-from app.automation import cleanup_loop, cloud_ranges_loop, collection_loop, dns_loop, interface_sync_loop, ipam_loop, notify_loop, rollup_loop, wifi_loop
+from app.automation import cleanup_loop, cloud_ranges_loop, collection_loop, dns_loop, interface_sync_loop, ipam_loop, notify_loop, rollup_loop, servers_loop, wifi_loop
 from app.collectors.config_monitor import config_snapshot_loop
 from app.collectors.ping_monitor import ping_monitor_loop
 from app.config import settings
 from app.database import RequestGate, SessionLocal
 from app.models import AutomationSettings, Site, User
-from app.routers import ai, alerts, auth, automation, capacity, dependencies, diagnostics, firewalls, flows, history, insights, inventory, ipam, logs, manual_topology, notifications, reports, sflow, sites, switches, syslogs, tools, troubleshoot, users, wifi
+from app.routers import ai, alerts, auth, automation, capacity, dependencies, diagnostics, firewalls, flows, history, insights, inventory, ipam, logs, manual_topology, notifications, reports, servers, sflow, sites, switches, syslogs, tools, troubleshoot, users, wifi
 from app.schema import prepare_database
+from app.servers.scan import recover_scans
 from app.syslog.server import start_syslog_servers, writer
 
 
@@ -62,6 +63,7 @@ def _seed_defaults() -> None:
 async def lifespan(app: FastAPI):
     prepare_database()
     _seed_defaults()
+    recover_scans()
     udp_transport = None
     tcp_server = None
     if settings.enable_embedded_syslog:
@@ -71,7 +73,7 @@ async def lifespan(app: FastAPI):
     ping_task = asyncio.create_task(ping_monitor_loop(interval_seconds=60))
     config_task = asyncio.create_task(config_snapshot_loop(interval_seconds=86400))
     automation_tasks = [
-        asyncio.create_task(loop()) for loop in (collection_loop, cleanup_loop, rollup_loop, interface_sync_loop, dns_loop, cloud_ranges_loop, notify_loop, wifi_loop, ipam_loop)
+        asyncio.create_task(loop()) for loop in (collection_loop, cleanup_loop, rollup_loop, interface_sync_loop, dns_loop, cloud_ranges_loop, notify_loop, wifi_loop, ipam_loop, servers_loop)
     ]
     yield
     for task in automation_tasks:
@@ -86,7 +88,7 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(writer.flush)
 
 
-app = FastAPI(title="NetTools Explorer API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="DCTools - Overview API", version="0.1.0", lifespan=lifespan)
 
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 app.add_middleware(RequestGate)
@@ -123,6 +125,7 @@ app.include_router(wifi.router)
 app.include_router(ipam.router)
 app.include_router(inventory.router)
 app.include_router(history.router)
+app.include_router(servers.router)
 
 
 @app.get("/api/health")

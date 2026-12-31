@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import ArpEntry, Firewall, FlowRecord, IpamSettings, IpMac, IpSighting, KnownNetwork, PingSample, PingTarget, Switch, SwitchNeighbor, SwitchPort, WifiAp, WifiClient, WifiController
+from app.models import ArpEntry, Firewall, FlowRecord, IpamSettings, IpMac, IpSighting, KnownNetwork, Machine, PingSample, PingTarget, ServerSource, Switch, SwitchNeighbor, SwitchPort, WifiAp, WifiClient, WifiController
 
 FIRST_RUN = timedelta(hours=24)
 OVERLAP = timedelta(minutes=15)  # flows may arrive late
@@ -51,6 +51,9 @@ def _evidence(db: Session, since: datetime, now: datetime) -> Iterator[tuple[Opt
         yield ip, at, "wifi", mac, vlan
     for ip, at, mac in db.query(WifiAp.ip, read, WifiAp.mac).join(WifiController, WifiController.id == WifiAp.controller_id).filter(read.isnot(None), WifiAp.state == "online"):
         yield ip, at, "wifi", mac, None
+    for ips, macs, at in db.query(Machine.ips, Machine.macs, ServerSource.last_ok_at).join(ServerSource, ServerSource.id == Machine.source_id).filter(ServerSource.last_ok_at.isnot(None), Machine.state == "on", Machine.gone_at.is_(None)):
+        for ip in ips:
+            yield ip, at, "server", macs[0] if len(macs) == 1 else None, None
     for ip, at in db.query(SwitchNeighbor.remote_ip, Switch.neighbors_at).join(Switch).filter(Switch.neighbors_at.isnot(None)):
         yield ip, at, "neighbor", None, None
     for ip, at in db.query(SwitchPort.connected_device_ip, Switch.last_collected_at).join(Switch).filter(Switch.last_collected_at.isnot(None), SwitchPort.connected_device_ip.isnot(None)):

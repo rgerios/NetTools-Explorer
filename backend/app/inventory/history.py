@@ -14,19 +14,19 @@ from app import models as m
 AUDITED = {
     m.Switch: "switch", m.Site: "site", m.KnownNetwork: "network", m.IpRange: "range", m.IpAddress: "address", m.Rack: "rack", m.Asset: "asset", m.Circuit: "circuit",
     m.Contact: "contact", m.Firewall: "firewall", m.WifiController: "wifi", m.PingTarget: "target", m.PolicyRule: "policy", m.AppRule: "app-rule", m.SecurityException: "exception",
-    m.CalendarException: "calendar", m.User: "user", m.NotificationChannel: "channel", m.NotificationSilence: "silence",
+    m.ServerSource: "server-source", m.ServerCredential: "credential", m.MachineInfo: "server", m.CalendarException: "calendar", m.User: "user", m.NotificationChannel: "channel", m.NotificationSilence: "silence",
     m.AutomationSettings: "settings", m.DiagnosticSettings: "settings", m.CapacitySettings: "settings", m.DependencySettings: "settings", m.DetectionSettings: "settings",
-    m.FirewallSettings: "settings", m.WifiSettings: "settings", m.IpamSettings: "settings", m.InventorySettings: "settings", m.AiSettings: "settings", m.AiProvider: "ai-key",
+    m.FirewallSettings: "settings", m.WifiSettings: "settings", m.IpamSettings: "settings", m.InventorySettings: "settings", m.ServerSettings: "settings", m.AiSettings: "settings", m.AiProvider: "ai-key",
 }
 SETTINGS = {
     m.AutomationSettings: "Automação", m.DiagnosticSettings: "Diagnóstico", m.CapacitySettings: "Capacidade", m.DependencySettings: "Dependências", m.DetectionSettings: "Alertas",
-    m.FirewallSettings: "Firewalls", m.WifiSettings: "Wi-Fi", m.IpamSettings: "Endereços IP", m.InventorySettings: "Inventário", m.AiSettings: "Perguntas à IA",
+    m.ServerSettings: "Servidores", m.FirewallSettings: "Firewalls", m.WifiSettings: "Wi-Fi", m.IpamSettings: "Endereços IP", m.InventorySettings: "Inventário", m.AiSettings: "Perguntas à IA",
 }
-ADMIN_ONLY = ("user", "channel", "ai-key")
+ADMIN_ONLY = ("user", "channel", "ai-key", "credential")
 HIDDEN = "•••"  # changed, without saying from what to what
 _SECRET = re.compile(r"password|secret|community|api_key|username|fingerprint")
 # Written by the application itself, not by who saved the form.
-_OWN = re.compile(r"^(id|created_at|updated_at|created_by|last_.*|clock_offset|first_seen|baseline_at|evaluated_until|collect_requested|failures|next_try_at|after_alert_id|version|read_only|clients_read|paused)$")
+_OWN = re.compile(r"^(id|created_at|updated_at|created_by|last_.*|clock_offset|first_seen|baseline_at|evaluated_until|collect_requested|failures|next_try_at|after_alert_id|version|read_only|clients_read|paused|warnings)$")
 _OWN_OF = {m.Switch: {"hostname", "model", "os_version", "serial_number", "status", "neighbors_at", "image_url"}, m.Asset: {"replaced_serial"}}
 _PERSONAL = {m.Contact: {"phone", "email", "notes"}}
 _LIMIT = 200
@@ -37,6 +37,8 @@ def _label(obj: Any) -> str:
         return SETTINGS[type(obj)]
     if isinstance(obj, m.Circuit):
         return f"{obj.provider} {obj.cid}"
+    if isinstance(obj, m.MachineInfo):
+        return inspect(obj).session.connection().execute(select(m.Machine.name).where(m.Machine.id == obj.machine_id)).scalar() or ""
     if isinstance(obj, m.IpAddress):
         return f"{obj.ip} ({obj.name})"
     if isinstance(obj, m.KnownNetwork):

@@ -19,17 +19,22 @@ from app.models import (
     Asset,
     Circuit,
     Contact,
+    Datastore,
     Firewall,
     HostName,
     IpAddress,
     IpRange,
     KnownNetwork,
+    Machine,
+    MachineInfo,
     ManualTopology,
     ManualTopologyNode,
     NotificationSettings,
     PingTarget,
     PolicyRule,
     Rack,
+    ServerCredential,
+    ServerSource,
     Site,
     Switch,
     SwitchNeighbor,
@@ -131,6 +136,9 @@ def known_names(db: Session) -> list[Name]:
     add("HOST", columns(SwitchPort.connected_device_name, SwitchPort.uplink_remote_device, SwitchNeighbor.remote_device, HostName.name, IpAddress.name, PingTarget.name, PingTarget.address, Firewall.name), True)
     add("HOST", columns(Asset.name, Rack.name), True)
     add("NOME", columns(Circuit.cid, Circuit.provider, Contact.name, Contact.company, Asset.serial, Asset.replaced_serial, Asset.asset_tag), True)
+    add("HOST", columns(Machine.name, Machine.hostname, Machine.cluster, ServerSource.name, ServerSource.host, Datastore.name), True)
+    add("USUARIO", columns(ServerCredential.username, MachineInfo.owner))
+    add("NOME", columns(Machine.serial, MachineInfo.application, MachineInfo.sectors), True)
     add("REDE", columns(KnownNetwork.name, IpRange.name), True)
     add("NOMEVLAN", columns(Vlan.name))
     add("NOME", columns(Switch.serial_number, Firewall.serial, SwitchPort.description, Site.description, AppRule.name, PolicyRule.name, ManualTopology.name, ManualTopologyNode.label))

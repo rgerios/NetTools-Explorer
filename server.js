@@ -44,7 +44,7 @@ async function startServer() {
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`NetTools Explorer listening on http://${HOST}:${PORT}`);
+    console.log(`DCTools - Overview listening on http://${HOST}:${PORT}`);
   });
 }
 

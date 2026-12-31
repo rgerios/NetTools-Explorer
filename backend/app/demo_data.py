@@ -4,6 +4,7 @@ import math
 import random
 from datetime import datetime, timedelta
 from ipaddress import ip_address, ip_network
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,7 @@ from app.models import (
     ChangeLog,
     Circuit,
     Contact,
+    Datastore,
     DetectionSettings,
     Firewall,
     FirewallLog,
@@ -28,6 +30,8 @@ from app.models import (
     IpRange,
     IpSighting,
     KnownNetwork,
+    Machine,
+    MachineSample,
     MacEntry,
     ManualTopology,
     ManualTopologyEdge,
@@ -35,6 +39,8 @@ from app.models import (
     PingSample,
     PingTarget,
     Rack,
+    ServerCredential,
+    ServerSource,
     RollupState,
     SflowExporter,
     SflowExporterHour,
@@ -665,6 +671,77 @@ def _add_wifi(db: Session, rng: random.Random, by_name: dict[str, Switch], now: 
     update_alerts(db, c.id, now)
 
 
+def _add_servers(db: Session, rng: random.Random, now: datetime) -> None:
+    """A vCenter with two hosts, a Proxmox, one server read from the inside, its
+    management card and a UPS, with a few things to fix."""
+    from app.inventory.assets import sync_assets
+    from app.servers.sync import link
+
+    gb, tb = 2**30, 2**40
+    creds = {}
+    for kind, name, user in (("vmware", "Leitura no vCenter", "leitura@vsphere.local"), ("proxmox", "Token do Proxmox", "leitura@pve!dctools"), ("ssh", "Leitura nos servidores", "svc-leitura"), ("redfish", "Leitura no iDRAC", "leitura"), ("snmp", "SNMP dos nobreaks", None)):
+        creds[kind] = ServerCredential(name=name, kind=kind, username=user, secret=encrypt_secret('{"password": "demo"}'), options={"version": "2c", "auth_protocol": None, "priv_protocol": None} if kind == "snmp" else {})
+        db.add(creds[kind])
+    db.flush()
+
+    def source(name: str, kind: str, last: int, credential: str, port: int, version: str | None = None, **more: Any) -> ServerSource:
+        row = ServerSource(name=name, kind=kind, host=f"192.0.2.{last}", port=port, credential_id=creds[credential].id, version=version, warnings=[], last_try_at=now, last_ok_at=now, **more)
+        db.add(row)
+        db.flush()
+        return row
+
+    vc, pve = source("vCenter do CPD", "vcenter", 210, "vmware", 443, "8.0.3"), source("Proxmox da clínica", "proxmox", 211, "proxmox", 8006, "8.4.1", read_only=True)
+    lin, idrac = source("SRV-ERP por dentro", "linux", 212, "ssh", 22, "5.4.0-216"), source("iDRAC do SRV-VM-02", "redfish", 213, "redfish", 443, "7.10")
+    ups = source("Nobreak CPD", "snmp", 214, "snmp", 161, device="ups")
+
+    def machine(src: ServerSource, key: str, kind: str, name: str, cpu: float | None, mem: int | None, used: float | None, **more: Any) -> Machine:
+        state = more.pop("state", "on")
+        row = Machine(source_id=src.id, key=key, kind=kind, name=name, state=state, cpu_pct=cpu if state == "on" else None, mem_total=mem, mem_used=int(mem * used) if mem and used and state == "on" else None,
+                      first_seen=now - timedelta(days=200), **{f: more.pop(f, []) for f in ("macs", "ips", "disks", "services", "ports", "programs", "snapshots", "parts")}, **more)
+        db.add(row)
+        db.flush()
+        if state == "on" and cpu is not None:
+            full = max((100 * d["used"] / d["total"] for d in row.disks), default=None)
+            for n in range(7 * 96):
+                at = now - timedelta(minutes=15 * n)
+                swing = 0.75 + 0.35 * math.sin((at.hour + at.minute / 60 - 9) / 24 * 2 * math.pi) + rng.uniform(-0.06, 0.06) if n > 5 else 1 + rng.uniform(-0.02, 0.02)
+                db.add(MachineSample(machine_id=row.id, recorded_at=at, cpu_pct=round(min(100, cpu * swing), 1), mem_pct=round(100 * used * (0.97 + rng.uniform(0, 0.03)), 1) if used else None, disk_pct=round(full - n * 0.004, 1) if full else None))
+        return row
+
+    disk = lambda name, total, pct: {"name": name, "total": int(total * gb), "used": int(total * gb * pct / 100)}  # noqa: E731
+    host = {"kind": "host", "cluster": "Produção", "os": "VMware ESXi 8.0.3 build-24022510", "kernel": "24022510", "manufacturer": "Dell Inc.", "model": "PowerEdge R750", "cpu_model": "Intel Xeon Gold 6338", "cpu_count": 64}
+    machine(vc, "host-1", name="SRV-VM-01", cpu=46, mem=512 * gb, used=0.71, serial="DEMOVM1", uptime=86400 * 143, ips=["10.20.99.5"], macs=["025000000001"], health="ok", **host)
+    machine(vc, "host-2", name="SRV-VM-02", cpu=58, mem=512 * gb, used=0.93, serial="DEMOVM2", uptime=86400 * 143, ips=["10.20.99.6"], macs=["025000000002"], health="ok", **host)
+    part = lambda group, name, value, state="ok": {"group": group, "name": name, "state": state, "value": value}  # noqa: E731
+    machine(idrac, "System.Embedded.1", "server", "SRV-VM-02", None, 512 * gb, None, virtual=False, manufacturer="Dell Inc.", model="PowerEdge R750", serial="DEMOVM2", health="warn", parts=[
+        part("Fonte", "PSU 1", "1400 W"), part("Fonte", "PSU 2", "1400 W", "warn"), part("Temperatura", "Entrada de ar", "24 °C"), part("Temperatura", "CPU 1", "58 °C"), part("Energia", "Consumo", "412 W"),
+        *(part("Ventoinha", f"Fan {k}", f"{7200 + 40 * k} RPM") for k in range(1, 5)), *(part("Disco", f"Disco {k}", "960 GB SSD") for k in range(4)), part("Firmware", "BIOS", "1.14.1", "unknown"), part("Firmware", "Placa de gerência", "7.10", "unknown"),
+    ])
+    old = (now - timedelta(days=48)).replace(microsecond=0).isoformat()
+    for n, (name, parent, system, cpu, mem, used, vcpu, ips, note, disks, more) in enumerate((
+        ("SRV-ERP", 1, "Ubuntu Linux (64-bit)", 34, 32, 0.4, 8, ["10.20.99.8"], "Aplicação: ERP hospitalar\nResponsável: Sistemas (TI)\nSetores: Faturamento, Recepção, Farmácia\nAmbiente: Produção\nCriticidade: alta", [disk("/", 80, 61)], {}),
+        ("SRV-BANCO", 2, "Microsoft Windows Server 2019 (64-bit)", 61, 128, 0.88, 16, ["10.20.99.9"], "Aplicação: Banco de dados do ERP\nResponsável: Sistemas (TI)\nSetores: Todos, pelo ERP\nAmbiente: Produção\nCriticidade: alta", [disk("C:\\", 120, 54), disk("D:\\", 1800, 96)], {}),
+        ("SRV-PACS", 1, "Microsoft Windows Server 2016 (64-bit)", 27, 64, 0.52, 8, ["10.20.40.2"], "Aplicação: PACS\nResponsável: Engenharia clínica\nSetores: Radiologia\nAmbiente: Produção", [disk("C:\\", 120, 44), disk("E:\\", 8000, 78)], {}),
+        ("SRV-AD-01", 1, "Microsoft Windows Server 2022 (64-bit)", 8, 16, 0.35, 4, ["10.20.99.10"], "Aplicação: Active Directory e DNS\nResponsável: Infraestrutura\nSetores: Todos", [disk("C:\\", 100, 38)], {}),
+        ("SRV-ARQUIVOS", 2, "Microsoft Windows Server 2012 (64-bit)", 12, 16, 0.44, 4, ["10.20.99.11"], None, [disk("C:\\", 100, 71), disk("F:\\", 4000, 88)], {"snapshots": [{"name": "antes da migração", "at": old}]}),
+        ("SRV-HOMOLOGACAO", 2, "Debian GNU/Linux 12 (64-bit)", 4, 8, 0.2, 2, [], None, [], {"state": "off", "guest_tools": "stopped"}),
+    ), 1):
+        machine(vc, f"vm-{n}", "vm", name, cpu, mem * gb, used, parent_key=f"host-{parent}", virtual=True, os=system, cpu_count=vcpu, ips=ips, macs=[f"0250000001{n:02x}"], annotation=note, disks=disks, uptime=86400 * (20 + n), hostname=name.lower(), **{"guest_tools": "running"} | more)
+    machine(lin, "self", "server", "srv-erp", 31, 32 * gb, 0.63, os="Ubuntu 20.04.6 LTS", kernel="Linux 5.4.0-216", virtual=True, manufacturer="VMware, Inc.", hostname="srv-erp", cpu_count=8, uptime=86400 * 21, ips=["10.20.99.8"], macs=["025000000101"],
+            disks=[disk("/", 80, 61), disk("/var/lib/erp", 400, 72)], services=["cron", "erp-api", "erp-worker", "nginx", "postgresql", "rsyslog", "ssh"], ports=[22, 80, 443, 5432])
+    machine(pve, "node/pve-clinica", "host", "pve-clinica", 22, 128 * gb, 0.41, os="Proxmox VE 8.4.1", kernel="6.8.12-9-pve", cpu_model="AMD EPYC 7313P", cpu_count=32, uptime=86400 * 64, ips=["10.20.99.12"], disks=[disk("/", 94, 23)])
+    for vmid, kind, name, state, system, cpu, mem, ip, note in ((100, "vm", "clinica-agenda", "on", "Debian GNU/Linux 12 (bookworm)", 11, 8, "10.20.99.13", "Aplicação: Agenda\nResponsável: Coordenação da clínica\nSetores: Recepção"), (101, "vm", "clinica-backup", "on", "Debian GNU/Linux 10 (buster)", 6, 4, "10.20.99.14", None), (200, "container", "dns-clinica", "on", "Debian", 2, 1, "10.20.99.15", "Aplicação: DNS\nResponsável: Infraestrutura")):
+        machine(pve, f"guest/{vmid}", kind, name, cpu, mem * gb, 0.45, state=state, parent_key="node/pve-clinica", virtual=True, os=system, cpu_count=2, ips=[ip], macs=[f"0250000002{vmid % 256:02x}"], annotation=note, uptime=86400 * 30, disks=[disk("/", 40, 52)], guest_tools=None if kind == "container" else "running")
+    machine(ups, "self", "ups", "Nobreak CPD", None, None, None, manufacturer="APC", model="Smart-UPS SRT 10000", serial="DEMOUPS1", health="fault", uptime=86400 * 400, ips=["10.20.99.2"],
+            power={"source": "mains", "charge_pct": 100, "minutes": 27, "load_pct": 58, "input_volts": 219, "temperature": 31, "battery_low": False, "replace_battery": True})
+    for src, key, name, kind, total, pct, shared in ((vc, "ds-1", "STG-01-LUN0", "VMFS", 20, 91, True), (vc, "ds-2", "STG-01-LUN1", "VMFS", 20, 64, True), (vc, "ds-3", "local-srv-vm-01", "VMFS", 0.4, 12, False), (pve, "local-zfs", "local-zfs", "zfspool", 7, 48, False), (pve, "nfs-backup", "nfs-backup", "nfs", 12, 73, True)):
+        db.add(Datastore(source_id=src.id, key=key, name=name, kind=kind, total=int(total * tb), used=int(total * tb * pct / 100), shared=shared, available=True))
+    db.flush()
+    link(db)
+    db.commit()
+    sync_assets(db)
+
+
 def seed_demo(db: Session) -> None:
     rng = random.Random(42)
     now = datetime.utcnow()
@@ -708,6 +785,7 @@ def seed_demo(db: Session) -> None:
     _add_wifi(db, rng, by_name, now)
     _add_ipam(db, random.Random(7), by_name, now)
     _add_inventory(db, by_name, now)
+    _add_servers(db, random.Random(11), now)
 
     diagram = ManualTopology(name="Topologia Geral (Demo)")
     db.add(diagram)

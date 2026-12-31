@@ -136,7 +136,7 @@ function buildMinimalPdf(lines) {
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[\\()]/g, (c) => `\\${c}`);
-  const ops = ['BT', '/F1 14 Tf', '50 760 Td', `(${safe(lines[0] || 'NetTools Explorer')}) Tj`, '/F1 10 Tf', '0 -24 Td'];
+  const ops = ['BT', '/F1 14 Tf', '50 760 Td', `(${safe(lines[0] || 'DCTools - Overview')}) Tj`, '/F1 10 Tf', '0 -24 Td'];
   for (const line of lines.slice(1)) {
     ops.push(`(${safe(line)}) Tj`, '0 -16 Td');
   }
@@ -2422,7 +2422,7 @@ export function createApiRouter() {
     const month = String(req.query.month || utcDate().slice(0, 7));
     const details = req.query.details !== 'false';
     const pdf = buildMinimalPdf([
-      `NetTools Explorer - Relatorio Mensal (${month})`,
+      `DCTools - Overview - Relatorio Mensal (${month})`,
       `Cliente: ${state.notificationSettings.client_name}`,
       `Disponibilidade media: 99.62% (Meta: ${state.notificationSettings.availability_goal}%)`,
       `Switches monitorados: ${state.switches.length} (${state.switches.filter((s) => s.status === 'online').length} online)`,

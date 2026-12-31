@@ -4,61 +4,33 @@ Uses the API behind the controller's own screens, which has no contract: every
 field may be missing or change of type. Besides the login and logout, only GET
 is sent."""
 
-import hashlib
-import http.client
 import json
-import math
 import re
-import ssl
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import quote
 
-TIMEOUT = 20
-MAX_BODY = 64 * 1024 * 1024
+from app.remote import CertificateChanged, Link, LoginError  # noqa: F401  (the errors are part of this module)
+from app.remote import RemoteError as UnifiError
+from app.remote import integer as _integer
+from app.remote import mac as _mac
+from app.remote import mapping as _dict
+from app.remote import num as _num
+from app.remote import parse_json
+from app.remote import rows as _rows
+from app.remote import text as _text
+
 BANDS = {"ng": "2.4", "na": "5", "6e": "6"}
 # The other numbers are steps of the adoption, or unknown.
 STATES = {0: "offline", 1: "online", 4: "updating", 5: "updating", 6: "offline", 7: "updating", 11: "isolated"}
-
-
-class UnifiError(Exception):
-    """The message is shown to the person."""
-
-
-class LoginError(UnifiError):
-    """Trying again would only lock the user out."""
 
 
 class TooManyLogins(UnifiError):
     """Has to rest before the next try."""
 
 
-class CertificateChanged(UnifiError):
-    pass
-
-
 class _Expired(Exception):
     pass
-
-
-class _Pinned(http.client.HTTPSConnection):
-    """Controllers come with a self-signed certificate. The first one seen is
-    kept, and nothing is sent to a server that shows another."""
-
-    def __init__(self, host: str, port: int, fingerprint: Optional[str]):
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        super().__init__(host, port, timeout=TIMEOUT, context=context)
-        self.fingerprint = fingerprint
-
-    def connect(self) -> None:
-        super().connect()
-        seen = hashlib.sha256(self.sock.getpeercert(binary_form=True)).hexdigest()
-        if self.fingerprint and seen != self.fingerprint:
-            self.close()
-            raise CertificateChanged("O certificado do controlador mudou. A senha não foi enviada. Se a troca foi feita por vocês, aceite o novo certificado.")
-        self.fingerprint = seen
 
 
 @dataclass
@@ -119,37 +91,8 @@ class Snapshot:
 # --- fields that may come in any way ---
 
 
-def _num(value: Any, low: float, high: float) -> Optional[float]:
-    if isinstance(value, bool):
-        return None
-    try:
-        n = float(value)
-    except (TypeError, ValueError):
-        return None
-    return n if math.isfinite(n) and low <= n <= high else None
-
-
 def _int(value: Any, low: int = 0, high: int = 2**31 - 1) -> Optional[int]:
-    n = _num(value, low, high)
-    return None if n is None else int(n)
-
-
-def _text(value: Any, size: int = 120) -> Optional[str]:
-    # PostgreSQL refuses the NUL character.
-    return (value.replace("\x00", "").strip()[:size] or None) if isinstance(value, str) else None
-
-
-def _mac(value: Any) -> Optional[str]:
-    digits = re.sub(r"[^0-9a-f]", "", value.lower()) if isinstance(value, str) else ""
-    return digits if len(digits) == 12 else None
-
-
-def _rows(value: Any) -> list[dict]:
-    return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
-
-
-def _dict(value: Any) -> dict:
-    return value if isinstance(value, dict) else {}
+    return _integer(value, low, high)
 
 
 def _satisfaction(value: Any) -> Optional[int]:
@@ -207,13 +150,13 @@ class Controller:
 
     def __init__(self, host: str, port: int, username: str, password: str, fingerprint: Optional[str] = None):
         self.username, self.password = username, password
-        self._link = _Pinned(host, port, fingerprint)
+        self._link = Link(host, port, fingerprint)
         self._cookies: dict[str, str] = {}
         self._csrf: Optional[str] = None
         self._os: Optional[bool] = None
 
     def _send(self, method: str, path: str, body: Optional[dict] = None) -> tuple[int, bytes]:
-        headers = {"Accept": "application/json", "User-Agent": "NetTools"}
+        headers = {"Accept": "application/json"}
         if self._cookies:
             headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self._cookies.items())
         if self._csrf:
@@ -221,36 +164,14 @@ class Controller:
         data = json.dumps(body).encode() if body is not None else None
         if data:
             headers["Content-Type"] = "application/json"
-        try:
-            self._link.request(method, path, data, headers)
-            res = self._link.getresponse()
-            content = res.read(MAX_BODY + 1)
-        except (OSError, http.client.HTTPException) as exc:
-            self._link.close()
-            if isinstance(exc, TimeoutError):
-                raise UnifiError("O controlador não respondeu a tempo.") from exc
-            if isinstance(exc, ConnectionRefusedError):
-                raise UnifiError("O controlador recusou a conexão. Confira a porta.") from exc
-            if isinstance(exc, ssl.SSLError):
-                raise UnifiError("A porta não respondeu como HTTPS. Confira a porta.") from exc
-            raise UnifiError("Sem conexão com o controlador. Confira o endereço e o firewall.") from exc
-        if len(content) > MAX_BODY:
-            self._link.close()
-            raise UnifiError("Resposta grande demais do controlador.")
-        for name, value in res.getheaders():
+        status, content, received = self._link.send(method, path, data, headers)
+        for name, value in received:
             if name.lower() == "set-cookie":
                 key, _, rest = value.partition("=")
                 self._cookies[key.strip()] = rest.split(";", 1)[0]
             elif name.lower() in ("x-csrf-token", "x-updated-csrf-token"):
                 self._csrf = value
-        return res.status, content
-
-    @staticmethod
-    def _json(content: bytes) -> dict:
-        try:
-            return _dict(json.loads(content))
-        except ValueError:
-            return {}
+        return status, content
 
     def _login(self) -> None:
         self._cookies, self._csrf = {}, None
@@ -263,7 +184,7 @@ class Controller:
             if status != 404:
                 break
             self._os = not self._os
-        data = self._json(content)
+        data = parse_json(content)
         reason = str(_dict(data.get("meta")).get("msg") or data.get("code") or "")
         if status == 429 or "LIMIT" in reason.upper():
             raise TooManyLogins("O controlador bloqueou o login por excesso de tentativas. Nova tentativa em 10 minutos.")
@@ -277,7 +198,7 @@ class Controller:
 
     def _get(self, path: str) -> list[dict]:
         status, content = self._send("GET", ("/proxy/network" if self._os else "") + path)
-        data = self._json(content)
+        data = parse_json(content)
         reason = str(_dict(data.get("meta")).get("msg") or "")
         if status == 401 or reason == "api.err.LoginRequired":
             raise _Expired

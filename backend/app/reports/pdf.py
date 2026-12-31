@@ -130,7 +130,7 @@ def render(r: dict[str, Any], label: str, client: str, zone: ZoneInfo, details: 
         out.append(Paragraph("Endereços e nomes foram omitidos nesta versão.", _NOTE))
     buffer = io.BytesIO()
     title = f"Relatório da rede, {label}"
-    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=20 * mm, title=title, author=client or "NetTools Explorer").build(
+    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=20 * mm, title=title, author=client or "DCTools - Overview").build(
         out, onFirstPage=footer, onLaterPages=footer
     )
     return buffer.getvalue()

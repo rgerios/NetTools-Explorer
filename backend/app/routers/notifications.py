@@ -206,7 +206,7 @@ def test_channel(channel_id: int, db: Session = Depends(get_db)):
     channel, s = _get(db, NotificationChannel, channel_id), get_settings(db)
     prefix = f"[{s.client_name}] " if s.client_name else ""
     try:
-        send(channel, s, Message(f"{prefix}Teste do NetTools Explorer", ["Este canal está pronto para receber alertas."], s.app_url or None))
+        send(channel, s, Message(f"{prefix}Teste do DCTools - Overview", ["Este canal está pronto para receber alertas."], s.app_url or None))
     except SendError as exc:
         raise HTTPException(502, str(exc))
 

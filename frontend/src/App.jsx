@@ -14,6 +14,7 @@ import {
   GitBranch,
   Boxes,
   Cable,
+  HardDrive,
   Hash,
   History,
   KeyRound,
@@ -80,6 +81,7 @@ import { SwitchHardwareTab, SwitchLacpTab } from './SwitchHardwarePanels';
 import SyslogsView from './SyslogsView';
 import TopologyView from './TopologyView';
 import UsersView from './UsersView';
+import ServersView from './ServersView';
 import WifiView from './WifiView';
 import IpamView from './IpamView';
 import AssetsView from './AssetsView';
@@ -756,8 +758,8 @@ export default function App() {
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-3 shadow-lg shadow-emerald-500/50">
               <Network className="w-7 h-7" />
             </div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-50">NetTools Explorer</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Documentação de Switches, Topologia & Syslog</p>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-50">DCTools - Overview</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Rede, servidores e virtualização em um só lugar</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
@@ -829,6 +831,7 @@ export default function App() {
       title: 'Inventário',
       items: [
         { id: 'switches', label: 'Switches', icon: Server },
+        { id: 'servers', label: 'Servidores e VMs', icon: HardDrive },
         { id: 'vlans-configs', label: 'VLANs & Configs', icon: Layers },
         { id: 'macs', label: 'Rastrear IP / MAC', icon: Search },
         { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
@@ -879,8 +882,8 @@ export default function App() {
               <Network className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-sm text-slate-900 dark:text-slate-50 leading-tight">NetTools Explorer</h1>
-              <span className="text-[11px] text-emerald-600 font-medium">Gestão de Rede</span>
+              <h1 className="font-bold text-sm text-slate-900 dark:text-slate-50 leading-tight">DCTools - Overview</h1>
+              <span className="text-[11px] text-emerald-600 font-medium">Rede e datacenter</span>
             </div>
           </div>
 
@@ -1474,6 +1477,7 @@ export default function App() {
             pushToast={pushToast}
           />
         )}
+        {tab === 'servers' && <ServersView authFetch={authFetch} isAdmin={isAdmin} pushToast={pushToast} />}
         {tab === 'wifi' && <WifiView authFetch={authFetch} isAdmin={isAdmin} onOpenSwitch={openSwitch} />}
 
         {tab === 'topology' && <TopologyView topology={topology} switches={overview?.switches || []} onOpenSwitch={openSwitch} />}
