@@ -872,3 +872,25 @@ def parse_powerconnect_lldp(output: str) -> list[dict[str, Any]]:
             "remote_ip": None, "platform": None, "capabilities": [kind],
         })
     return neighbors
+
+
+_ARP_IP = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
+_ARP_MAC = re.compile(r"(?<![0-9a-fA-F:.-])((?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}|(?:[0-9a-fA-F]{4}\.){2}[0-9a-fA-F]{4})(?![0-9a-fA-F:.-])")
+
+
+def parse_arp(output: str) -> list[dict[str, Any]]:
+    """IP, MAC and interface of any vendor: each has its own columns, but one
+    line always carries one address and one MAC."""
+    out: dict[str, dict[str, Any]] = {}
+    for line in output.splitlines():
+        ip, mac = _ARP_IP.search(line), _ARP_MAC.search(line)
+        if not ip or not mac or any(int(n) > 255 for n in ip[1].split(".")):
+            continue
+        digits = re.sub(r"[^0-9a-f]", "", mac[1].lower())
+        if digits == "0" * 12 or int(digits[1], 16) & 1:  # incomplete or multicast
+            continue
+        rest = line[mac.end():]
+        vlan = re.search(r"\bvl(?:an)?[\s-]*(\d{1,4})\b", rest, re.IGNORECASE)
+        port = re.search(r"\b(?!ARPA\b)([A-Za-z][A-Za-z-]*\s?\d[\w/.:-]*)", rest)
+        out[ip[1]] = {"ip_address": ip[1], "mac": digits, "interface": vlan[0] if vlan else port[1] if port else None, "vlan_id": int(vlan[1]) if vlan else None}
+    return list(out.values())

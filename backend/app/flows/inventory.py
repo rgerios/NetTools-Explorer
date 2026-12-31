@@ -139,7 +139,7 @@ class NetworkNames:
     def __init__(self, db: Session):
         self.cache: dict[str, Optional[dict]] = {}
         self.networks = sorted(
-            ((ipaddress.ip_network(n.cidr), n) for n in db.query(KnownNetwork)), key=lambda x: x[0].prefixlen, reverse=True
+            ((ipaddress.ip_network(n.cidr), n) for n in db.query(KnownNetwork).filter(KnownNetwork.status != "container")), key=lambda x: x[0].prefixlen, reverse=True
         )
 
     def find(self, ip: str) -> Optional[dict]:

@@ -12,11 +12,12 @@ from app.collectors import hardware, legacy_ssh, neighbors  # noqa: F401  (legac
 from app.collectors.parsers import (
     classify_neighbor_capabilities,
     normalize_port_name,
+    parse_arp,
     parse_stp_changes,
 )
 from app.collectors.vendor_profiles import get_vendor_profile
 from app.crypto import decrypt_saved
-from app.models import MacEntry, StpPortState, StpRootChange, StpVlanInstance, Switch, SwitchPort, Vlan
+from app.models import ArpEntry, MacEntry, StpPortState, StpRootChange, StpVlanInstance, Switch, SwitchPort, Vlan
 
 
 # Netmiko drivers whose Telnet version has another name.
@@ -175,6 +176,13 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
 
             neighbors_raw = neighbors.read(conn, profile, switch)
 
+            arp_data = None
+            if profile.arp_cmd and not switch.snmp_version:  # SNMP brings the same table
+                try:
+                    arp_data = parse_arp(conn.send_command(profile.arp_cmd))
+                except Exception as exc:
+                    log_event(level="warning", source="collector", switch_id=switch.id, message=f"Falha em '{profile.arp_cmd}' de {switch.name}: {exc}")
+
             stp_data: list[dict[str, Any]] = []
             if profile.stp_cmd and profile.parse_stp:
                 try:
@@ -241,6 +249,10 @@ def _collect(switch: Switch, db: Session) -> dict[str, Any]:
         compare_stp(db, switch.id, stp_data, datetime.utcnow())
         db.query(StpVlanInstance).filter(StpVlanInstance.switch_id == switch.id).delete()
 
+        if arp_data is not None:
+            now = datetime.utcnow()
+            db.query(ArpEntry).filter(ArpEntry.switch_id == switch.id).delete()
+            db.add_all(ArpEntry(switch_id=switch.id, read_at=now, **fit(ArpEntry, a)) for a in arp_data)
         neighbors.store(db, switch, neighbors_raw, fit)
         for p in ports_data:
             db.add(SwitchPort(switch_id=switch.id, **fit(SwitchPort, p)))

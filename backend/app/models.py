@@ -97,6 +97,7 @@ class ArpEntry(Base):
     mac: Mapped[str] = mapped_column(String(12), index=True)  # digits only
     interface: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     vlan_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    read_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # NULL on rows older than this column
 
 
 class SwitchMetric(Base):
@@ -570,6 +571,75 @@ class KnownNetwork(Base):
     site_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sites.id", ondelete="SET NULL"), nullable=True)
     critical: Mapped[bool] = mapped_column(Boolean, default=False)
     vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # when it cannot be learned from a port
+    # active | reserved | deprecated | container (only groups other networks)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+
+class IpRange(Base):
+    """Addresses of a network with one purpose, usually what the DHCP server gives out."""
+
+    __tablename__ = "ip_ranges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    start_ip: Mapped[str] = mapped_column(String(45), unique=True)
+    end_ip: Mapped[str] = mapped_column(String(45))
+    kind: Mapped[str] = mapped_column(String(16), default="dhcp")  # dhcp | reserved
+    name: Mapped[str] = mapped_column(String(120))
+
+
+class IpAddress(Base):
+    """An address somebody wrote down. What the network shows is in IpSighting."""
+
+    __tablename__ = "ip_addresses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ip: Mapped[str] = mapped_column(String(45), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | reserved | deprecated
+    mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)  # digits only; the one that should use it
+    owner: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class IpSighting(Base):
+    """An address seen in the network. See app/ipam/sightings.py."""
+
+    __tablename__ = "ip_sightings"
+
+    ip: Mapped[str] = mapped_column(String(45), primary_key=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, index=True)
+    source: Mapped[str] = mapped_column(String(16))  # of the last time: arp | wifi | neighbor | switch | firewall | ping | flow
+    mac: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    vlan: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class IpMac(Base):
+    """Each MAC that used an address, and when. Two at once are a conflict."""
+
+    __tablename__ = "ip_macs"
+
+    ip: Mapped[str] = mapped_column(String(45), primary_key=True)
+    mac: Mapped[str] = mapped_column(String(12), primary_key=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class IpamSettings(Base):
+    """Single row (id=1)."""
+
+    __tablename__ = "ipam_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    active_days: Mapped[int] = mapped_column(Integer, default=30)  # seen in this period = in use
+    warning_pct: Mapped[int] = mapped_column(Integer, default=80)
+    critical_pct: Mapped[int] = mapped_column(Integer, default=95)
+    min_hosts: Mapped[int] = mapped_column(Integer, default=14)  # smaller networks are full by design
+    conflict_hours: Mapped[int] = mapped_column(Integer, default=24)
+    history_days: Mapped[int] = mapped_column(Integer, default=365)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class DependencyDay(Base):

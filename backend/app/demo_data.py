@@ -19,6 +19,10 @@ from app.models import (
     FlowRecord,
     InterfaceDay,
     InterfaceTraffic,
+    IpAddress,
+    IpMac,
+    IpRange,
+    IpSighting,
     KnownNetwork,
     MacEntry,
     ManualTopology,
@@ -237,11 +241,83 @@ def _add_syslogs(db: Session, rng: random.Random, by_name: dict[str, Switch], no
             "Host 0011.2233.4455 in vlan 10 is flapping between port Gi1/0/20 and port Gi1/0/24")
 
 
+_CORE_ROUTING = """ip dhcp excluded-address 10.20.10.1 10.20.10.49
+ip dhcp excluded-address 10.20.10.240 10.20.10.254
+!
+ip dhcp pool USUARIOS
+ network 10.20.10.0 255.255.255.0
+ default-router 10.20.10.1
+!
+interface Vlan10
+ ip address 10.20.10.1 255.255.255.0
+!
+interface Vlan20
+ ip address 10.20.20.1 255.255.255.0
+!
+interface Vlan30
+ ip address 10.20.30.1 255.255.255.0
+!
+interface Vlan40
+ ip address 10.20.40.1 255.255.255.224
+!
+interface Vlan99
+ ip address 10.20.99.1 255.255.255.240
+!
+"""
+
+
+def _add_ipam(db: Session, rng: random.Random, by_name: dict[str, Switch], now: datetime) -> None:
+    """A plan of addresses with a DHCP running out, a full network, a conflict
+    and one network nobody registered."""
+    core = by_name["SW-HOSP-CORE-01"]
+    db.query(ArpEntry).filter(ArpEntry.switch_id == core.id).update({"read_at": now})
+    hosp = core.site_id
+    for cidr, name, status, vlan, critical in (
+        ("10.20.0.0/16", "Hospital", "container", None, False), ("10.20.10.0/24", "Usuários", "active", 10, False), ("10.20.20.0/24", "Telefonia", "active", 21, False),
+        ("10.20.40.0/27", "Diagnóstico por imagem", "active", 40, True), ("10.20.99.0/28", "Gerência", "active", 99, False), ("10.20.50.0/24", "Câmeras (projeto)", "reserved", 50, False),
+    ):
+        db.add(KnownNetwork(cidr=cidr, name=name, status=status, vlan=vlan, critical=critical, site_id=hosp))
+    db.add(IpRange(start_ip="10.20.20.100", end_ip="10.20.20.180", kind="dhcp", name="Ramais"))
+    macs = {vlan: list(dict.fromkeys(m.replace(".", "") for (m,) in db.query(MacEntry.mac_address).filter(MacEntry.vlan_id == vlan).order_by(MacEntry.id))) for vlan in (10, 20)}
+
+    def seen(ip: str, vlan: int, mac: str | None = None, ago: float = 0, since: float | None = None) -> str:
+        mac = mac or f"02{rng.getrandbits(40):010x}"
+        first = now - timedelta(days=since or rng.uniform(ago + 1, 300))
+        db.add(IpSighting(ip=ip, first_seen=first, last_seen=now - timedelta(days=ago), source="arp", mac=mac, vlan=vlan))
+        db.add(IpMac(ip=ip, mac=mac, first_seen=first, last_seen=now - timedelta(days=ago)))
+        if ago < 0.2:
+            db.add(ArpEntry(switch_id=core.id, ip_address=ip, mac=mac, interface=f"Vlan{vlan}", vlan_id=vlan, read_at=now))
+        return mac
+
+    for n, host in enumerate(sorted(rng.sample(range(50, 240), 165))):
+        seen(f"10.20.10.{host}", 10, macs[10][n] if n < len(macs[10]) else None, 0 if n % 6 else rng.uniform(1, 25))
+    for host in (12, 14, 15, 33):
+        seen(f"10.20.10.{host}", 10, ago=rng.uniform(60, 200))
+    for n, host in enumerate(range(100, 146)):
+        seen(f"10.20.20.{host}", 20, macs[20][n] if n < len(macs[20]) else None)
+    for host in range(10, 24):
+        seen(f"10.20.30.{host}", 30)
+    for n, name in enumerate(("PACS", "Tomografo-01", "Tomografo-02", "Ressonancia", "Raio-X-01", "Raio-X-02", "Raio-X-03", "Ultrassom-01", "Ultrassom-02", "Ultrassom-03", "Mamografo", "Densitometro",
+                              *(f"Laudo-{k:02d}" for k in range(1, 13)), "Impressora-Filme", "Gravador-CD")):
+        ip = f"10.20.40.{n + 2}"
+        mac = None if name == "Densitometro" else seen(ip, 40)
+        db.add(IpAddress(ip=ip, name=name, mac=mac, owner="Engenharia clínica" if n < 12 else "TI", status="active"))
+    # Two devices with the same address, seen in turns.
+    db.add(IpMac(ip="10.20.40.7", mac="02aabbccdd07", first_seen=now - timedelta(hours=5), last_seen=now - timedelta(minutes=20)))
+    for n, (name, status) in enumerate((("Switch core (gerência)", "active"), ("Nobreak CPD", "active"), ("Controladora Wi-Fi", "active"), ("Firewall novo", "reserved"))):
+        if n and status == "active":
+            seen(f"10.20.99.{n + 1}", 99)
+        if n:
+            db.add(IpAddress(ip=f"10.20.99.{n + 1}", name=name, status=status, owner="Infraestrutura"))
+
+
 def _add_configs(db: Session, sw: Switch, now: datetime) -> None:
     base = (
         f"! Running configuration for {sw.name}\nhostname {sw.name}\n!\nvlan 10\n name CORP_DATA\nvlan 20\n name VOIP_MED\n!\n"
         "interface Gi1/0/2\n description Estacao 02\n switchport access vlan 10\n spanning-tree bpduguard enable\n!\nntp server 192.0.2.250\n!\nend"
     )
+    if sw.name == "SW-HOSP-CORE-01":
+        base = base.replace("ntp server", _CORE_ROUTING + "ntp server")
     guarded = 0 if sw.name == "SW-HOSP-ACC-02" else 21
     base = base.replace("ntp server", "".join(f"interface Gi1/0/{p}\n spanning-tree portfast\n spanning-tree bpduguard enable\n storm-control broadcast level 5\n!\n" for p in range(3, guarded)) + "ntp server")
     changed = base.replace("vlan 20\n name VOIP_MED\n", "vlan 20\n name VOIP_MED\nvlan 30\n name FINANCEIRO\n").replace(
@@ -587,6 +663,7 @@ def seed_demo(db: Session) -> None:
     _add_flows(db, rng, by_name, now)
     _add_sflow_health(db, rng, by_name, now)
     _add_wifi(db, rng, by_name, now)
+    _add_ipam(db, random.Random(7), by_name, now)
 
     diagram = ManualTopology(name="Topologia Geral (Demo)")
     db.add(diagram)

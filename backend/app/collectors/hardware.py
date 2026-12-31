@@ -40,6 +40,8 @@ TABLES = {
     "lag_partner": _LAG + "1.1.1.8", "lag_attached": _LAG + "2.1.1.13", "lag_state": _LAG + "2.1.1.21",
     # IP-MIB
     "arp": "1.3.6.1.2.1.4.22.1.2",
+    # its own addresses, for the networks it routes
+    "ip_index": "1.3.6.1.2.1.4.20.1.2", "ip_mask": "1.3.6.1.2.1.4.20.1.3",
 }
 _CS, _CT, _ENV = "1.3.6.1.4.1.9.9.91.1.1.1.1.", "1.3.6.1.4.1.9.9.91.1.2.1.1.", "1.3.6.1.4.1.9.9.13.1."
 CISCO = {
@@ -348,6 +350,14 @@ class _Reading:
         return out
 
 
+def _addresses(r: _Reading) -> list[dict[str, Any]]:
+    out = []
+    for key, mask in r.t("ip_mask").items():
+        if len(key) == 4 and isinstance(mask, str):
+            out.append({"address": ".".join(map(str, key)), "mask": mask, "interface": r.names.get(r.number("ip_index", key))})
+    return out
+
+
 def _counters(r: _Reading, port: int) -> Optional[dict[str, int]]:
     pairs = {"errors": ("in_errors", "out_errors"), "discards": ("in_discards", "out_discards"), "packets": ("in_packets", "out_packets")}
     values = {k: [v for n in names if (v := r.number(n, (port,))) is not None] for k, names in pairs.items()}
@@ -378,6 +388,7 @@ def build(raw: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         "ports": [{"names": sorted({normalize_port_name(t) for t in (r.names[i], _text(r.row("if_descr", (i,)))) if t}), **v} for i, v in ports.items() if i in r.names],
         # ifIndex -> name, for the interfaces sFlow only numbers.
         "if_names": {str(i): name for i, name in r.names.items() if name},
+        "addresses": _addresses(r),
         "failed": raw["failed"],
     }
     return data, r.arp()
@@ -413,7 +424,7 @@ def collect(sw: Switch, db: Db) -> bool:
         db.add(row)
         if "arp" not in data["failed"]:
             db.query(ArpEntry).filter(ArpEntry.switch_id == sw.id).delete()
-            db.add_all(ArpEntry(switch_id=sw.id, **{**a, "interface": (a["interface"] or "")[:64] or None}) for a in arp)
+            db.add_all(ArpEntry(switch_id=sw.id, read_at=now, **{**a, "interface": (a["interface"] or "")[:64] or None}) for a in arp)
         sw.serial_number = (data["serial_number"] or sw.serial_number or "")[:120] or None
         sw.os_version = (data["firmware_version"] or sw.os_version or "")[:120] or None
         sw.model = sw.model or (data["model"] or "")[:120] or None

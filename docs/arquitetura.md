@@ -47,6 +47,7 @@ backend/app/
   dependencies/   mapa, matriz e política
   notify/         canais de aviso
   wifi/           leitura do controlador UniFi, porta de cada AP e avisos
+  ipam/           redes, quem usa cada IP, conflitos e espaço livre
   ai/             perguntas à IA: mascaramento, consultas e serviços
   reports/        resumo e PDF
   tools/          portas, DNS e WHOIS

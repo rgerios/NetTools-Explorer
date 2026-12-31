@@ -33,6 +33,7 @@ Roda no seu servidor, só observa e nunca altera um equipamento.
 | O que para se eu desligar este servidor? | [Dependências](docs/telas.md#dependências) |
 | Quando vou precisar de um link maior? | [Capacidade](docs/telas.md#capacidade) |
 | Que AP caiu, e em que porta ele está? | [Wi-Fi](docs/telas.md#wi-fi) |
+| Que IP está livre? Quem usa este aqui? | [Endereços IP](docs/telas.md#endereços-ip) |
 | Em que porta está este equipamento? | [Rastrear IP / MAC](docs/telas.md#rastrear-ip--mac) |
 | O que mudou na configuração do switch? | [Switches](docs/telas.md#switches) |
 | Esta porta está aberta? De quem é este IP? | [Ferramentas](docs/telas.md#ferramentas) |
@@ -98,6 +99,11 @@ Use Claude, Gemini, GPT ou OpenRouter com a sua chave. Nomes, IPs e MACs são tr
 Estado dos APs, canais, clientes e a porta do switch de cada um. Quando um AP cai, o alerta já mostra o que se sabe da porta.
 
 <img src="docs/images/wifi.webp" alt="APs com estado, switch e porta, clientes e ocupação dos canais" width="100%">
+
+### Endereços IP que se preenchem sozinhos
+Ocupação de cada rede e do DHCP, próximos IPs livres e conflitos. O uso é lido da própria rede; você só dá nome ao que importa.
+
+<img src="docs/images/enderecos-ip.webp" alt="Mapa de uma rede, com IPs em uso, livres e na faixa de DHCP" width="100%">
 
 ### Ferramentas do dia a dia
 Teste de portas e ping em vários destinos, certificado TLS, consulta DNS e dono de um IP, sempre a partir do servidor.

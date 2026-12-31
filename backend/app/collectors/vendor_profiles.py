@@ -36,6 +36,8 @@ class VendorProfile:
     stp_detail_cmd: Optional[str] = None
     # Tried when mac_table_cmd brings nothing: it changes with the model.
     mac_table_alt_cmd: Optional[str] = None
+    # Which IP each MAC uses, for the switches read without SNMP.
+    arp_cmd: Optional[str] = None
     # Commands that complete the ports; without them the ports are still kept.
     port_extras: tuple[tuple[str, Callable[[list[dict[str, Any]], str], None]], ...] = ()
 
@@ -54,6 +56,7 @@ _CISCO_PROFILE = VendorProfile(
     stp_cmd="show spanning-tree",
     parse_stp=parsers.parse_cisco_spanning_tree,
     stp_detail_cmd="show spanning-tree detail",
+    arp_cmd="show ip arp",
 )
 
 _DELL_OS6_PROFILE = VendorProfile(
@@ -68,6 +71,7 @@ _DELL_OS6_PROFILE = VendorProfile(
     stp_cmd="show spanning-tree",
     parse_stp=parsers.parse_dell_spanning_tree,
     stp_detail_cmd="show spanning-tree detail",
+    arp_cmd="show arp",
 )
 
 # The spanning-tree format of OS10 was not checked against a real device: a

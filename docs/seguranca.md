@@ -24,6 +24,7 @@ A regra é aplicada na API, não só na tela, e há testes automáticos que conf
 - Lê os switches também por SNMP, se configurado. Só faz consultas (GET). As senhas ficam cifradas, não voltam para a tela e só são enviadas ao IP para o qual foram digitadas.
 - Lê os APs do controlador UniFi com um usuário só de leitura. Fora o login e a saída, só faz consultas. A senha é cifrada, e os clientes Wi-Fi guardados são só os da última leitura.
 - Mede ping e testa a porta de gerência dos switches cadastrados.
+- Envia um ping a um IP quando um administrador clica em **Testar com ping** em Endereços IP.
 - Testa portas de outros destinos só quando alguém pede em **Ferramentas**. Cada pedido fica nos Logs com o nome da pessoa; repetições do mesmo teste em 10 minutos contam uma vez.
 
 ## O que pode sair da rede

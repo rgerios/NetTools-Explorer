@@ -19,6 +19,7 @@ from app.detection.security import run_security
 from app.flows.inventory import sync_interfaces
 from app.flows.names import resolve_hosts
 from app.flows.rollup import run_rollups
+from app.ipam.sightings import run_sightings
 from app.models import (
     AppLog,
     AutomationSettings,
@@ -51,6 +52,7 @@ INTERFACE_SYNC_SECONDS = 600
 DNS_SECONDS = 60
 CLOUD_SECONDS = 600
 NOTIFY_SECONDS = 20
+IPAM_SECONDS = 300
 
 # Settings field with the number of days to keep (0 = forever) -> date columns,
 # each with the filter that picks its rows. The first one is shown on screen.
@@ -270,6 +272,14 @@ async def notify_loop() -> None:
 
 async def wifi_loop() -> None:
     await _repeat("wifi", wifi.step)
+
+
+async def ipam_loop() -> None:
+    async def step():
+        await asyncio.to_thread(run_sightings)
+        await asyncio.sleep(IPAM_SECONDS)
+
+    await _repeat("ipam", step)
 
 
 async def dns_loop() -> None:

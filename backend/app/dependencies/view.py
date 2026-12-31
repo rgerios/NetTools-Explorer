@@ -30,7 +30,7 @@ class Hosts:
     def __init__(self, db: Session, ips: set[str], macs: dict[str, Optional[str]], since: date):
         networks = NetworkNames(db)
         self.sites, self.cloud, self.macs = Sites(db, networks, locate(db)), CloudNames(db), macs
-        self.known = sorted(((ipaddress.ip_network(n.cidr), n) for n in db.query(KnownNetwork)), key=lambda x: -x[0].prefixlen)
+        self.known = sorted(((ipaddress.ip_network(n.cidr), n) for n in db.query(KnownNetwork).filter(KnownNetwork.status != "container")), key=lambda x: -x[0].prefixlen)
         self.names = host_names(db, ips - {INTERNET})
         self.vlans = self._vlans(db, since)
         self.cache: dict[str, dict] = {}

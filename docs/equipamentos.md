@@ -37,7 +37,7 @@ Restrinja também a origem com uma ACL. No Dell N-Series (OS6), a sintaxe de v3 
 
 - A leitura acontece junto com a coleta. Se o SNMP falhar, a coleta por SSH continua, e o contrário também.
 - Cada modelo informa uma parte. O consumo por porta PoE só é lido em Cisco; nos demais aparecem o total e o estado de cada porta.
-- A tabela ARP existe em quem roteia: ligue o SNMP pelo menos no core.
+- A tabela ARP existe em quem roteia: ligue o SNMP pelo menos no core. Em switch sem SNMP, ela é lida por SSH (`show ip arp` ou `show arp`).
 
 ## Syslog
 Destino: porta **5514**, UDP ou TCP.

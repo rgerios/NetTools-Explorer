@@ -5,7 +5,7 @@
 As imagens usam o ambiente de demonstração, com nomes e endereços fictícios.
 
 **Monitoramento:** [Painel](#painel) · [Resumo executivo](#resumo-executivo) · [Desempenho](#desempenho) · [Status](#status) · [Diagnóstico](#diagnóstico) · [Tráfego](#tráfego) · [Alertas](#alertas) · [Dependências](#dependências) · [Capacidade](#capacidade) · [Syslogs](#syslogs) · [Ferramentas](#ferramentas)
-**Inventário:** [Switches](#switches) · [Topologia](#topologia) · [Topologia manual](#topologia-manual) · [Wi-Fi](#wi-fi) · [VLANs e configurações](#vlans-e-configurações) · [Rastrear IP / MAC](#rastrear-ip--mac)
+**Inventário:** [Switches](#switches) · [Topologia](#topologia) · [Topologia manual](#topologia-manual) · [Wi-Fi](#wi-fi) · [Endereços IP](#endereços-ip) · [VLANs e configurações](#vlans-e-configurações) · [Rastrear IP / MAC](#rastrear-ip--mac)
 **Sistema:** [Coleta sFlow](#coleta-sflow) · [Firewalls](#firewalls) · [Notificações](#notificações) · [Automação](#automação) · [Logs da aplicação](#logs-da-aplicação) · [Usuários](#usuários)
 
 ## Entrada e busca rápida
@@ -299,6 +299,27 @@ O IP e o nome vêm da tabela ARP (com SNMP ligado no switch que roteia), do LLDP
 **Caminho L2** mostra os switches e portas entre dois pontos e avisa quando a VLAN não passa em algum deles. Usa a última coleta.
 
 ![Caminho entre dois pontos](images/caminho.webp)
+
+## Endereços IP
+O plano de endereços da rede (IPAM). O uso de cada IP é lido a cada 5 minutos da tabela ARP, do Wi-Fi, do LLDP/CDP, do sFlow e dos equipamentos cadastrados. Nenhuma rede é varrida.
+
+![Redes](images/enderecos-ip-redes.webp)
+
+- **Redes encontradas** vêm da configuração e do SNMP dos switches. Confira os nomes e cadastre de uma vez. Quando só há endereços vistos, a máscara `/24` é um palpite e vem desmarcada.
+- Uma rede que **só agrupa outras** (um `/16`, por exemplo) mostra os blocos que ainda sobram.
+- **sem ARP** avisa que nenhum switch informa quem está ligado naquela rede. Um equipamento quieto pode aparecer como livre.
+
+Abra uma rede para ver o mapa, os próximos IPs livres e a lista com switch e porta de cada um.
+
+![Uma rede](images/enderecos-ip.webp)
+
+- **Em uso** é o IP visto nos últimos 30 dias. **Cadastrado, sem sinal** foi escrito aqui, mas não apareceu.
+- **Testar com ping** envia um único ping. Não responder não garante que o IP está livre.
+- **Faixas** de DHCP do próprio switch são lidas da configuração. As de um servidor Windows ou Linux você cadastra.
+- **Problemas** reúne conflito de IP (dois MACs alternando no mesmo endereço), MAC diferente do esperado e IP reservado ou desativado que está em uso.
+- **Importar planilha** lê um CSV e mostra o que vai mudar antes de gravar.
+
+Rede ou DHCP quase cheio e conflitos também aparecem no Painel. Os percentuais e prazos ficam em **Limites**.
 
 ## VLANs e configurações
 Onde cada VLAN existe, com aviso de nome diferente ou de VLAN que não passa entre switches.
